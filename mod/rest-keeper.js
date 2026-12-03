@@ -170,10 +170,13 @@ export function decide(state, opts = {}) {
  * step() 只做一个决策，不睡；run() 才按 delayMs 排下一轮。这样测试可以不碰计时器。
  */
 export class RestKeeper {
-  constructor(adapter, { report = () => {}, onEvent = () => {}, now = () => Date.now() } = {}) {
+  constructor(adapter, { report = () => {}, onEvent = () => {}, log = null, now = () => Date.now() } = {}) {
     this.adapter = adapter;
     this.report = report;
     this.onEvent = onEvent;
+    // 日志是可选依赖：没给就是一个空实现。设备上没有 console（retail WebView），
+    // 所以 run 起来之后唯一的痕迹就是这份日志 —— 见 rest-log.mjs 的头注释。
+    this.log = log;
     this.now = now;
 
     this.active = false;
@@ -226,10 +229,21 @@ export class RestKeeper {
     };
   }
 
+  /** 写一条日志。tag 用短英文，避免 ASCII 转义把行撑长；内容用中文，读的人看得懂。 */
+  note(lv, tag, message, extra) {
+    if (!this.log || typeof this.log.push !== "function") return;
+    try {
+      this.log.push(lv, tag, message, extra);
+    } catch (_) {}
+  }
+
   emit(event) {
     try {
       this.onEvent(event);
     } catch (_) {}
+    // 事件同时进日志。level 就按事件类型映射，不再另起一套。
+    const lv = event && event.type === "error" ? "err" : event && event.type === "ok" ? "ok" : "info";
+    this.note(lv, (event && event.label) || "event", (event && event.message) || (event && event.type) || "");
   }
 
   // 默认三个"要"：要加倍、要跳冷却、预算不设上限 —— 这三件事互不替代。
@@ -252,7 +266,8 @@ export class RestKeeper {
     this.bonus = !!bonus;
     this.gemBudget = Number.isFinite(Number(gemBudget)) ? Number(gemBudget) : Infinity;
     this.lastAction = "值守开始";
-    this.emit({ type: "start", label: `值班 ${hours} 小时` });
+    this.note("info", "start", `值守 ${hours}h · ${this.describeSpending()} · 预算 ${Number.isFinite(this.gemBudget) ? this.gemBudget : "不限"}`);
+    this.emit({ type: "start", label: "start", message: `值班 ${hours} 小时` });
     return true;
   }
 
@@ -291,6 +306,7 @@ export class RestKeeper {
       this.gemBudget = Number.isFinite(n) ? Math.max(0, n) : Infinity;
     }
     this.lastAction = this.describeSpending();
+    this.note("info", "opt", `开关 → ${this.describeSpending()} · 预算 ${Number.isFinite(this.gemBudget) ? this.gemBudget : "不限"}`);
     this.report(this.status());
     this.wake();
     return this.options();
@@ -321,7 +337,9 @@ export class RestKeeper {
     this.active = false;
     this.wake();
     this.lastAction = reason;
-    this.emit({ type: "stop", label: reason });
+    this.emit({ type: "stop", label: "stop", message: reason });
+    // 战绩放在最后一条：PC 端"看最后一行"就能知道这一夜干了什么，不用回溯整段。
+    this.note("info", "stop", `值守结束：${reason} · 领 ${this.claims} 次（加倍 ${this.doubled}）· 花 ${this.gemsSpent} 钻`);
     this.report(this.status(reason));
   }
 
@@ -404,6 +422,7 @@ export class RestKeeper {
     } else {
       this.warning = "";
     }
+    if (this.warning) this.note("warn", "payout", this.warning);
   }
 
   /** 一次决策 + 一次动作。返回下一次该等多久。 */
@@ -444,6 +463,23 @@ export class RestKeeper {
         gemBudget: this.gemBudget,
         spent: this.gemsSpent,
         gems: state.gems,
+      });
+
+      // 每轮一条 plan，既是"为什么这么决定"，也是给 PC 端看的心跳：
+      // 一次决策被 run() 的 10 分钟上限切成若干轮，所以这条至少每 10 分钟刷一次。
+      // 字段全用短名，240 条的环形缓冲才装得下一整天。
+      const endAt = Number(state.endAt) || 0;
+      this.note("plan", "plan", `${plan.action} · ${plan.reason}`, {
+        hb: 1,
+        act: this.active ? 1 : 0,
+        rest: state.resting ? 1 : 0,
+        left: endAt ? Math.max(0, Math.round((endAt - now) / 60000)) : 0,
+        dly: plan.delayMs && Number.isFinite(plan.delayMs) ? Math.round(plan.delayMs / 1000) : 0,
+        rec: Math.round(Number(state.record) || 0),
+        gem: Math.round(Number(state.gems) || 0),
+        skip: Math.round(Number(state.skipCost) || 0),
+        sp: this.gemsSpent,
+        cl: this.claims,
       });
 
       if (plan.action === "wait") {

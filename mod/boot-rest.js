@@ -19,8 +19,21 @@
 // 拿它做决策会在一个没刷新的晚上反复空转。setUserData 只在动作成功后同步一下，
 // 让游戏自己的界面跟着走。
 export async function bootRest(scope, dock) {
-  return Promise.all([import("./rest-panel.js?v=202612040045"), import("./rest-keeper.js?v=202612040045")]).then(
-    ([{ installRestPanel }, { RestKeeper, pickUser, toState }]) => {
+  return Promise.all([
+    import("./rest-panel.js?v=202612040054"),
+    import("./rest-keeper.js?v=202612040054"),
+    import("./rest-log.js?v=202612040054"),
+  ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }]) => {
+      // 日志是这个模块唯一能"走出去"的东西：设备上没有 console（retail WebView），
+      // 只能写 localStorage，再用电脑上的 adb 读回来（tools/watch.mjs）。
+      // 只写 ASCII，非 ASCII 转 \uXXXX —— 否则中文在 leveldb 里会被交错字节冲成乱码。
+      // 名字别叫 store：下面 scope.localData 那份也叫 store，构建后会撞在同一作用域。
+      let storage = null;
+      try {
+        storage = window.localStorage;
+      } catch (_) {}
+      const logger = createLogger({ store: storage });
+      logger.push("info", "boot", `页面载入 · ${location.pathname || "/"}`, { boot: 1 });
       const soulRest = () => scope.services.getInstance().soulRest;
 
       // 日期字段（soulRestStartAt 等）在服务端是 ISO 字符串，必须走 new Date 而不是 Number ——
@@ -108,13 +121,75 @@ export async function bootRest(scope, dock) {
         claim: withGem => soulRest().claim(withGem === true),
         start: () => soulRest().start(),
         skip: () => soulRest().skipCooldown(),
-      });
+      }, { log: logger });
+
+      // ---- 重载后自动接上 ------------------------------------------------------------
+      // 这是整夜值守最容易被忽略的一种死法：游戏自己重载页面（OTA 更新、WebView 被杀、
+      // 系统回收内存）之后，模块重新实例化，keeper 是空闲的 —— 日志里只剩一条 boot，
+      // 看上去什么都没坏，实际上后面 4 小时一段都不会再开。
+      // 所以把"值守意图"落盘，载入时如果窗口还没过就接上；手动停止会把它清掉，不会自己复活。
+      const RUN_KEY = "ef2rest.run";
+      const saveRun = () => {
+        if (!storage || !keeper) return;
+        try {
+          const s = keeper.status();
+          storage.setItem(
+            RUN_KEY,
+            JSON.stringify({
+              active: s.active === true,
+              until: Number(s.until) || 0,
+              bonus: s.bonus === true,
+              allowSkip: s.allowSkip === true,
+              gemBudget: Number.isFinite(s.gemBudget) ? s.gemBudget : null,
+            }),
+          );
+        } catch (_) {}
+      };
+
+      const rawStart = keeper.start.bind(keeper);
+      keeper.start = opts => {
+        const ok = rawStart(opts);
+        saveRun();
+        return ok;
+      };
+      const rawStop = keeper.stop.bind(keeper);
+      keeper.stop = reason => {
+        const out = rawStop(reason);
+        saveRun();
+        return out;
+      };
+      const rawOptions = keeper.setOptions.bind(keeper);
+      keeper.setOptions = patch => {
+        const out = rawOptions(patch);
+        saveRun();
+        return out;
+      };
 
       installRestPanel(keeper, dock, {
         reviveSettings,
         setReviveBonus,
         probe,
       });
+
+      try {
+        const saved = JSON.parse((storage && storage.getItem(RUN_KEY)) || "null");
+        const left = saved && saved.active === true ? Number(saved.until) - Date.now() : 0;
+        if (saved && saved.active === true) {
+          if (left > 20 * 60000) {
+            rawStart({
+              hours: left / 3600000,
+              allowSkip: saved.allowSkip !== false,
+              bonus: saved.bonus !== false,
+              gemBudget: saved.gemBudget == null ? Infinity : Number(saved.gemBudget),
+            });
+            // 用 ok 不用 warn：这是"修好了"，不是"出事了"。用 warn 会让 PC 端的巡检
+            // 把它当成故障报出来（watch.mjs 把 90 分钟内的 warn 都浮到结论里）。
+            logger.push("ok", "resume", `页面重载，已接上值守 · 剩 ${(left / 3600000).toFixed(2)}h`, { boot: 1 });
+          } else {
+            logger.push("info", "resume", "上次值守已过期，不接上");
+          }
+        }
+      } catch (_) {}
     },
   );
 }

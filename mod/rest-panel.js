@@ -4,7 +4,7 @@
 // 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
 // 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
 // 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040045";
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040054";
 
 const compact = value => {
   const n = Number(value) || 0;
@@ -43,7 +43,13 @@ export function installRestPanel(keeper, dock, options = {}) {
     <div name="probeOut" style="margin-top:4px;color:#9fb6d6;white-space:pre-wrap;font-size:11px;word-break:break-word"></div>
     <div name="status" style="margin-top:5px;color:#e8d9b5;white-space:pre-line">就绪</div>
     <div name="warn" style="margin-top:2px;color:#e8c07a;white-space:pre-wrap;font-size:11px"></div>
-    <div name="log" style="margin-top:2px;color:#b8a98a;white-space:pre;font-size:11px;max-height:58px;overflow:hidden"></div>`;
+    <div style="display:flex;gap:6px;align-items:center;margin-top:6px">
+      <span style="color:#8d7f66;font-size:11px;flex:1">日志（重载后仍在）</span>
+      <button name="copy" style="flex:none;padding:1px 7px;font-size:11px">复制</button>
+      <button name="wipe" style="flex:none;padding:1px 7px;font-size:11px">清空</button>
+    </div>
+    <div name="log" style="margin-top:2px;color:#b0a48c;white-space:pre;font-size:10.5px;line-height:1.35;max-height:104px;overflow-y:auto;overflow-x:hidden;background:#1d1a14;border:1px solid #3a3227;border-radius:3px;padding:3px 4px"></div>
+    <div name="logTip" style="color:#8d7f66;font-size:10.5px;white-space:pre-line"></div>`;
   const el = name => content.querySelector(`[name="${name}"]`);
 
   // 复活加倍是游戏自己的一份设置（autoSetting.gem），不跟随每次值守，所以单独同步。
@@ -69,11 +75,46 @@ export function installRestPanel(keeper, dock, options = {}) {
     }
   };
 
-  const lines = [];
+  // 日志只有一个来源：keeper 里的 logger（rest-log.mjs）。面板不再自己攒一份，
+  // 否则"面板看到的"和"设备上存的"会不一样 —— 而设备上那份才是我事后能读到的。
+  const fallback = [];
   const pushLine = text => {
-    lines.push(text);
-    while (lines.length > 4) lines.shift();
-    el("log").textContent = lines.join("\n");
+    if (keeper && keeper.note) keeper.note("info", "ui", text);
+    else {
+      fallback.push(`--:--:-- · ui ${text}`);
+      while (fallback.length > 12) fallback.shift();
+    }
+    renderLog();
+  };
+
+  const fmtEntry = entry => {
+    const d = new Date(Number(entry.t) || 0);
+    const pad = n => String(n).padStart(2, "0");
+    const hh = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    const mark = entry.lv === "err" ? "✖" : entry.lv === "warn" ? "⚠" : entry.lv === "ok" ? "✔" : "·";
+    return `${hh} ${mark} ${entry.tag} ${entry.m}`;
+  };
+
+  const allEntries = () => {
+    const logger = keeper && keeper.log;
+    if (logger && typeof logger.entries === "function") return logger.entries();
+    return [];
+  };
+
+  const renderLog = () => {
+    if (!el("log")) return;
+    const entries = allEntries();
+    const rows = (entries.length ? entries : fallback).slice(-12).map(e =>
+      typeof e === "string" ? e : fmtEntry(e)
+    );
+    const node = el("log");
+    node.textContent = rows.length ? rows.join("\n") : "（还没有日志）";
+    // 钉在底部：值守一晚上，最需要的永远是最后一条。
+    node.scrollTop = node.scrollHeight;
+    const total = entries.length;
+    el("logTip").textContent = total
+      ? `${total} 条已落盘（localStorage ${(keeper.log && keeper.log.key) || "ef2rest.log"}）· 我在电脑上用 adb 读这份`
+      : "";
   };
 
   const renderEstimate = () => {
@@ -136,6 +177,7 @@ export function installRestPanel(keeper, dock, options = {}) {
       // 只有"值守时长"在跑起来之后锁住（它决定 until，中途改会让计时语义变模糊）。
       // 加倍 / 跳冷却 / 预算三件事必须能在值守中切换 —— 那正是"不是全程都要花钻"的入口。
       el("hours").disabled = s.active;
+      renderLog();
     } catch (error) {
       el("values").textContent = "读取失败: " + ((error && error.message) || error);
     }
@@ -185,6 +227,40 @@ export function installRestPanel(keeper, dock, options = {}) {
     const text = String(value);
     return text.length > 26 ? text.slice(0, 23) + "…" : text;
   };
+  // 复制整份日志：设备被锁住的夜里，这是把现场带出来最省事的办法。
+  // WebView 有可能禁掉 navigator.clipboard（不是安全上下文或权限被拒），所以留一条
+  // execCommand 的退路；两条都不通就明说"去截图"，不假装成功。
+  el("copy").onclick = async event => {
+    event.stopPropagation();
+    const entries = allEntries();
+    const text = entries.length ? entries.map(fmtEntry).join("\n") : "（没有日志）";
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch (_) {}
+    if (!ok) {
+      try {
+        const box = document.createElement("textarea");
+        box.value = text;
+        box.style.cssText = "position:fixed;left:-9999px;top:0";
+        document.body.append(box);
+        box.select();
+        ok = document.execCommand("copy");
+        box.remove();
+      } catch (_) {}
+    }
+    pushLine(ok ? `已复制 ${entries.length} 条日志` : "复制失败（WebView 拦了剪贴板），用截图代替");
+  };
+
+  el("wipe").onclick = event => {
+    event.stopPropagation();
+    const logger = keeper && keeper.log;
+    if (logger && typeof logger.clear === "function") logger.clear();
+    fallback.length = 0;
+    pushLine("日志已清空");
+  };
+
   el("probe").onclick = async event => {
     event.stopPropagation();
     if (typeof options.probe !== "function") {

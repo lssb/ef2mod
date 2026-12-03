@@ -7,7 +7,7 @@
 // The list underneath is read-only. It exists to answer "what is stuck in there", because the
 // interesting case is not the spam — it is the one payment mail the server refuses, which blocks
 // nothing but silently keeps the reward.
-import { MailAutomation } from "./mail-automation.js?v=202612040045";
+import { MailAutomation } from "./mail-automation.js?v=202612040054";
 
 export function installMailPanel(adapter, dock) {
   if (document.getElementById("mail-panel")) return;
