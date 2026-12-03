@@ -20,9 +20,9 @@
 // 让游戏自己的界面跟着走。
 export async function bootRest(scope, dock) {
   return Promise.all([
-    import("./rest-panel.js?v=202612040057"),
-    import("./rest-keeper.js?v=202612040057"),
-    import("./rest-log.js?v=202612040057"),
+    import("./rest-panel.js?v=202612040110"),
+    import("./rest-keeper.js?v=202612040110"),
+    import("./rest-log.js?v=202612040110"),
   ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }]) => {
       // 日志是这个模块唯一能"走出去"的东西：设备上没有 console（retail WebView），
       // 只能写 localStorage，再用电脑上的 adb 读回来（tools/watch.mjs）。
@@ -129,6 +129,16 @@ export async function bootRest(scope, dock) {
       // 看上去什么都没坏，实际上后面 4 小时一段都不会再开。
       // 所以把"值守意图"落盘，载入时如果窗口还没过就接上；手动停止会把它清掉，不会自己复活。
       const RUN_KEY = "ef2rest.run";
+      // 开关单独存一份，不跟"这一轮值守"绑在一起 —— 理由见 rest-panel.mjs 里 readState 的注释：
+      // 一轮结束、或只是调好还没点开始，重载之后 RUN_KEY 不恢复，开关就会被打回默认值。
+      const OPTS_KEY = "ef2rest.opts";
+      let panel = null;
+      const saveOpts = () => {
+        if (!storage || !panel || typeof panel.readState !== "function") return;
+        try {
+          storage.setItem(OPTS_KEY, JSON.stringify(panel.readState()));
+        } catch (_) {}
+      };
       const saveRun = () => {
         if (!storage || !keeper) return;
         try {
@@ -150,26 +160,40 @@ export async function bootRest(scope, dock) {
       keeper.start = opts => {
         const ok = rawStart(opts);
         saveRun();
+        saveOpts();
         return ok;
       };
       const rawStop = keeper.stop.bind(keeper);
       keeper.stop = reason => {
         const out = rawStop(reason);
         saveRun();
+        saveOpts();
         return out;
       };
       const rawOptions = keeper.setOptions.bind(keeper);
       keeper.setOptions = patch => {
         const out = rawOptions(patch);
         saveRun();
+        saveOpts();
         return out;
       };
 
-      installRestPanel(keeper, dock, {
+      panel = installRestPanel(keeper, dock, {
         reviveSettings,
         setReviveBonus,
         probe,
       });
+
+      // 先把开关摆回上次的样子，再决定要不要接上值守。顺序不能反：接上值守走的是 rawStart，
+      // 它用 RUN_KEY 里的参数覆盖 keeper，而面板此刻还停在 HTML 默认值上 ——
+      // 之后面板里任何一次拨动（哪怕只是改小时数）都会把 keeper 拽回默认，恢复等于白做。
+      try {
+        const savedOpts = JSON.parse((storage && storage.getItem(OPTS_KEY)) || "null");
+        if (savedOpts && panel && typeof panel.applyState === "function") {
+          panel.applyState(savedOpts);
+          logger.push("info", "opts", `已恢复开关 → ${keeper.describeSpending()}`);
+        }
+      } catch (_) {}
 
       try {
         const saved = JSON.parse((storage && storage.getItem(RUN_KEY)) || "null");

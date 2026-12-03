@@ -4,7 +4,7 @@
 // 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
 // 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
 // 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040057";
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040110";
 
 const compact = value => {
   const n = Number(value) || 0;
@@ -334,6 +334,34 @@ export function installRestPanel(keeper, dock, options = {}) {
     }
   };
 
+  // 开关的持久化出入口。值守"在哪一轮"由 boot-rest 的 RUN_KEY 管，这里只管那几个开关本身。
+  //
+  // 为什么必须分开存：RUN_KEY 只在"有一轮值守在跑"时才有意义，于是它的恢复条件带着
+  // left > 20min 的闸门 —— 一旦那一轮结束、或者玩家只是把面板调好还没点开始，重载之后
+  // 开关就全被打回 HTML 里的默认值。重载是常态（应用更新、WebView 被系统回收），
+  // 结果是"睡前调好的只加倍/预算 2000，醒来发现跑的是另一套"。
+  //
+  // 回填不触发 change 事件（程序赋值不冒泡），所以这里显式同步给 keeper ——
+  // 否则会出现"面板勾着加倍、keeper 却按不加倍跑"的分裂，比不持久化更糟。
+  const readState = () => {
+    const rawBudget = String(el("budget").value || "").trim();
+    return {
+      hours: Math.max(0.5, Number(el("hours").value) || 8),
+      bonus: el("bonus").checked === true,
+      allowSkip: el("skip").checked === true,
+      // null 表示不限 —— Infinity 过不了 JSON，落盘会变成 null，两边统一用 null
+      gemBudget: rawBudget === "" ? null : Math.max(0, Number(rawBudget) || 0),
+    };
+  };
+  const applyState = state => {
+    if (!state || typeof state !== "object") return;
+    if (Number(state.hours) > 0) el("hours").value = String(state.hours);
+    el("bonus").checked = state.bonus !== false;
+    el("skip").checked = state.allowSkip !== false;
+    el("budget").value = state.gemBudget == null ? "" : String(state.gemBudget);
+    applySpending(false);
+  };
+
   dock.register({
     id: "rest",
     label: "休息",
@@ -354,4 +382,7 @@ export function installRestPanel(keeper, dock, options = {}) {
   setInterval(() => {
     if (dock.isOpen()) render();
   }, 1000);
+
+  // 给 boot-rest 用：载入时把上次的开关摆回去，开始/改开关时顺手落盘。
+  return { readState, applyState };
 }
