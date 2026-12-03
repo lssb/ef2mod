@@ -1,0 +1,5 @@
+*
+!mod/
+!mod/**
+!.gitignore
+!README.md

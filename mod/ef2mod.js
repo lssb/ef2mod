@@ -1,0 +1,47 @@
+// EF2 mod entry — pulled from the repo by assets/ef2-shim.js on every launch.
+//
+// install() is called once the game's own module has finished evaluating. Each tool is installed
+// independently: a tool whose symbols went missing in a game update throws here and is skipped,
+// while the others (and the game) keep running.
+import { createDock } from "./ui-shell.js?v=202612031258";
+import { installStatusPanel } from "./status-panel.js?v=202612031258";
+import { bootRecruit } from "./boot-recruit.js?v=202612031258";
+import { bootMine } from "./boot-mine.js?v=202612031258";
+import { bootShop } from "./boot-shop.js?v=202612031258";
+import { bootMail } from "./boot-mail.js?v=202612031258";
+
+const TOOLS = [
+  ["recruit", bootRecruit],
+  ["mine", bootMine],
+  ["shop", bootShop],
+  ["mail", bootMail],
+];
+
+export async function install(ctx) {
+  const scope = ctx.scope || {};
+  const missing = [];
+  const dock = createDock();
+
+  for (const [id, boot] of TOOLS) {
+    try {
+      await boot(scope, dock);
+    } catch (error) {
+      missing.push(id + ": " + ((error && error.message) || error));
+    }
+  }
+
+  try {
+    installStatusPanel(scope, dock, { config: ctx.config });
+  } catch (error) {
+    missing.push("status: " + ((error && error.message) || error));
+  }
+
+  dock.start();
+  window.__ef2mod.installed = {
+    from: ctx.config && ctx.config.version,
+    failures: missing,
+    symbols: Object.keys(scope).filter(key => scope[key] !== undefined).length,
+  };
+  if (missing.length) console.warn("[ef2mod] tools that did not install:", missing);
+  return window.__ef2mod.installed;
+}
