@@ -83,6 +83,10 @@ export function installStatusPanel(scope, dock, extra) {
       updateLine = `更新 已是最新（忽略 v${bad}：版本号更大但构建更早）`;
     }
     else if (update.outcome === "latest") updateLine = "更新 已是最新";
+    // A tag answering is not a check: it can only echo itself. Saying 已是最新 here was the same lie as
+    // calling an empty failure list a pass — measured 2026-12-03, a round where both indexes timed out
+    // reported 已是最新 because the tag had answered.
+    else if (update.outcome === "echo") updateLine = "更新 未确认（索引没回答）";
     else if (!update.at) updateLine = "更新 未检查（启动后自动检查）";
     else if (update.best && update.best.cfg && update.best.cfg.version !== running) {
       updateLine = `更新 远端 v${update.best.cfg.version}`;
