@@ -30,10 +30,13 @@ export function createDock() {
   root.id = "ef2-dock";
   // 36px put the toggle inside the system status bar on a 720x1280 screen (the bar is ~52px there), so
   // the top half of a 26px circle was unreachable and the panel looked like it had no entry at all.
-  // 100px clears the status bar and the avatar on a 360x640 CSS viewport (density 320), which is what
-  // this device reports; the game's own gear button sits well below it.
+  // 100px clears the status bar and the avatar on a 360x616 CSS viewport (density 320, measured).
+  //
+  // The z-index is the maximum a 32-bit field allows: the dock sat at 100000 and was present, laid out
+  // and `display:block` — the self-report proved it — yet nothing was painted, because the game's own
+  // stage sits above that. There is no reason to be shy here; nothing else in the page uses the slot.
   root.style.cssText =
-    "position:fixed;top:100px;left:6px;z-index:100000;display:none;box-sizing:border-box";
+    "position:fixed;top:100px;left:6px;z-index:2147483647;display:none;box-sizing:border-box";
 
   const toggle = document.createElement("button");
   toggle.type = "button";
