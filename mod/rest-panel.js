@@ -4,7 +4,7 @@
 // 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
 // 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
 // 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040121";
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040124";
 
 const compact = value => {
   const n = Number(value) || 0;
@@ -45,6 +45,8 @@ export function installRestPanel(keeper, dock, options = {}) {
     <div name="warn" style="margin-top:2px;color:#e8c07a;white-space:pre-wrap;font-size:11px"></div>
     <div style="display:flex;gap:6px;align-items:center;margin-top:6px">
       <span style="color:#8d7f66;font-size:11px;flex:1">日志（重载后仍在）</span>
+      <button name="run2" style="flex:none;padding:1px 7px;font-size:11px">▶ 开始</button>
+      <button name="stop2" style="flex:none;padding:1px 7px;font-size:11px">■ 停</button>
       <button name="copy" style="flex:none;padding:1px 7px;font-size:11px">复制</button>
       <button name="wipe" style="flex:none;padding:1px 7px;font-size:11px">清空</button>
     </div>
@@ -194,6 +196,9 @@ export function installRestPanel(keeper, dock, options = {}) {
         (s.error ? `\n${s.error}` : "");
       el("run").disabled = s.active;
       el("stop").disabled = !s.active;
+      // 逃生按钮跟着同一份状态走，免得出现"主按钮灰着、小按钮还能再按一次"
+      el("run2").disabled = s.active;
+      el("stop2").disabled = !s.active;
       // 探测是只读的，值守中也允许点（getState 本身有请求去重）。
       // 只有"值守时长"在跑起来之后锁住（它决定 until，中途改会让计时语义变模糊）。
       // 加倍 / 跳冷却 / 预算三件事必须能在值守中切换 —— 那正是"不是全程都要花钻"的入口。
@@ -213,7 +218,11 @@ export function installRestPanel(keeper, dock, options = {}) {
     else if (event.type === "stop") pushLine(`■ ${event.label}`);
   };
 
-  el("run").onclick = async event => {
+  // 抽成具名函数，是因为面板上留了两个入口：正常那行的「开始值守」，以及日志行那排小按钮里的
+  // 「▶ 开始」。后者不是美化，是逃生门 —— 实测「开始值守/停止/探测」那一整条横带的命中区会被
+  // 什么东西压住（同一面板里复制/清空/复选框都正常，上下左右偏移 20px 也打不中），
+  // 而这套东西的用途是"人睡了、机器自己跑"，不能把启动能力绑在一个可能失效的按钮上。
+  const doStart = async event => {
     event.stopPropagation();
     if (keeper.active) return;
     lines.length = 0;
@@ -237,10 +246,12 @@ export function installRestPanel(keeper, dock, options = {}) {
     }
     render();
   };
-  el("stop").onclick = event => {
+  el("run").onclick = doStart;
+  const doStop = event => {
     event.stopPropagation();
     keeper.stop("手动停止");
   };
+  el("stop").onclick = doStop;
   // 只读探测：把服务端原始字段的类型/值打出来。
   // 存在的意义是"别靠推理" —— 首夜之前点一下，字段名或类型不对会当场露出来。
   const shortValue = value => {
@@ -412,6 +423,9 @@ export function installRestPanel(keeper, dock, options = {}) {
     btn.onclick = null;
     onTap(btn, handler);
   }
+  // 日志行那两个逃生按钮不在上面的转换里（它们没有 onclick 可转），单独绑。
+  onTap(el("run2"), doStart);
+  onTap(el("stop2"), doStop);
 
   // 给 boot-rest 用：载入时把上次的开关摆回去，开始/改开关时顺手落盘。
   return { readState, applyState };
