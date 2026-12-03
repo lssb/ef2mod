@@ -57,7 +57,7 @@ export function installStatusPanel(scope, dock, extra) {
     let updateLine;
     if (update.checking) updateLine = "更新 检查中…";
     else if (update.outcome === "updated") updateLine = `更新 已更新到 v${(update.adopted || {}).version || "?"}，重启后生效`;
-    else if (update.outcome === "stale") updateLine = `更新 远端 v${[update.best && update.best.cfg && update.best.cfg.version || "?"]} 版本号更大但构建更早，已拒绝`;
+    else if (update.outcome === "stale") updateLine = `更新 远端 v${[update.stale && update.stale.cfg && update.stale.cfg.version || "?"]} 版本号更大但构建更早，已拒绝`;
     else if (update.outcome === "latest") updateLine = "更新 已是最新";
     else if (!update.at) updateLine = "更新 未检查（启动 5 秒后自动查）";
     else if (update.best && update.best.cfg && update.best.cfg.version !== running) {
