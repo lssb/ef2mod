@@ -6,7 +6,7 @@
 // the automation only chooses where to swing.
 // The dock is a singleton: whichever bootstrap loads first builds it, the other one joins.
 export async function bootMine(scope, dock) {
-  return import("./mine-panel.js?v=202612032007").then(({ installMinePanel }) => {
+  return import("./mine-panel.js?v=202612032009").then(({ installMinePanel }) => {
     installMinePanel({
     // Permissive for the dock tab, strict for stopping a run — see the recruit bootstrap.
     available() {
