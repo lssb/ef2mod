@@ -4,7 +4,7 @@
 // 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
 // 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
 // 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040110";
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040121";
 
 const compact = value => {
   const n = Number(value) || 0;
@@ -51,6 +51,27 @@ export function installRestPanel(keeper, dock, options = {}) {
     <div name="log" style="margin-top:2px;color:#b0a48c;white-space:pre;font-size:10.5px;line-height:1.35;max-height:88px;overflow-y:auto;overflow-x:hidden;background:#1d1a14;border:1px solid #3a3227;border-radius:3px;padding:3px 4px"></div>
     <div name="logTip" style="color:#8d7f66;font-size:10.5px;white-space:pre-line"></div>`;
   const el = name => content.querySelector(`[name="${name}"]`);
+
+  // 按钮要用 pointerdown 绑，不能只绑 click。
+  //
+  // 实测（2026-12-04 01:20，adb input tap + TAB/ENTER 两条路都试了）：这个 WebView 不合成 click。
+  // 同一个面板里，用 pointerdown 绑的关闭按钮能关，用 onclick 绑的「开始值守」「探测」点上去
+  // 毫无反应 —— 日志一行不写、状态一直是"就绪"，而复选框因为走 change 反而正常。
+  // 表现极容易被误判成"按钮坏了"或"点了没反应"，实际是事件类型没覆盖到。
+  // 所以两条都绑，并用时间戳去重，免得一次触摸同时触发 pointerdown 和 click 各跑一遍
+  // （那会让"开始/停止"这种开关型按钮自己把自己抵消掉）。
+  const onTap = (node, handler) => {
+    if (!node) return;
+    let last = 0;
+    const fire = event => {
+      const now = Date.now();
+      if (now - last < 500) return;
+      last = now;
+      handler(event);
+    };
+    node.addEventListener("pointerdown", fire);
+    node.addEventListener("click", fire);
+  };
 
   // 复活加倍是游戏自己的一份设置（autoSetting.gem），不跟随每次值守，所以单独同步。
   const syncRevive = async () => {
@@ -382,6 +403,15 @@ export function installRestPanel(keeper, dock, options = {}) {
   setInterval(() => {
     if (dock.isOpen()) render();
   }, 1000);
+
+  // 统一把 <button> 的 onclick 转成 pointerdown + click 双绑（原因见上面 onTap 的注释）。
+  // 放在最后做，是因为前面各处的赋值顺序不该为了这个改动被重排。
+  for (const btn of content.querySelectorAll("button")) {
+    const handler = btn.onclick;
+    if (typeof handler !== "function") continue;
+    btn.onclick = null;
+    onTap(btn, handler);
+  }
 
   // 给 boot-rest 用：载入时把上次的开关摆回去，开始/改开关时顺手落盘。
   return { readState, applyState };
