@@ -20,9 +20,9 @@
 // 让游戏自己的界面跟着走。
 export async function bootRest(scope, dock) {
   return Promise.all([
-    import("./rest-panel.js?v=202612040124"),
-    import("./rest-keeper.js?v=202612040124"),
-    import("./rest-log.js?v=202612040124"),
+    import("./rest-panel.js?v=202612040134"),
+    import("./rest-keeper.js?v=202612040134"),
+    import("./rest-log.js?v=202612040134"),
   ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }]) => {
       // 日志是这个模块唯一能"走出去"的东西：设备上没有 console（retail WebView），
       // 只能写 localStorage，再用电脑上的 adb 读回来（tools/watch.mjs）。
@@ -209,11 +209,80 @@ export async function bootRest(scope, dock) {
             // 用 ok 不用 warn：这是"修好了"，不是"出事了"。用 warn 会让 PC 端的巡检
             // 把它当成故障报出来（watch.mjs 把 90 分钟内的 warn 都浮到结论里）。
             logger.push("ok", "resume", `页面重载，已接上值守 · 剩 ${(left / 3600000).toFixed(2)}h`, { boot: 1 });
+            // start() 只摆状态，真正跑循环的是 run()。这里漏过一次：重载后日志写着"已接上值守"，
+            // 实际没有任何循环在推进，整夜空转 —— 比不接上更坏，因为它看起来是好的。
+            Promise.resolve()
+              .then(() => keeper.run())
+              .catch(error => logger.push("err", "resume", (error && error.message) || String(error)));
           } else {
             logger.push("info", "resume", "上次值守已过期，不接上");
           }
         }
       } catch (_) {}
+
+      // ---- 外部控制：ctl.json ---------------------------------------------------------
+      // 为什么需要这条：面板上「开始值守」「停止」「探测」这一横排在 adb 注入和手指触摸下
+      // 都出现过"有 hover、无动作"，而这个模块的用途恰恰是人睡了以后自己跑。启动能力不能
+      // 绑在一个点得动点不动全看运气的按钮上。
+      //
+      // 做法是把控制参数编进载荷本身（build 时从仓库根的 rest-ctl.json 内联进来）。
+      // 改 control = 改 json + 重新发布 + 重开页面，全程不需要碰屏幕。
+      //   auto:false      不自动开始（只在页面载入时判一次）
+      //   stop:true       主动停掉正在跑的一轮（下一版发布后重开页面即生效）
+      //   hours/bonus/allowSkip/gemBudget  同面板那四个开关，会把面板一起摆正
+      const CTL = /*@ctl@*/ {"auto":true,"hours":8,"bonus":true,"allowSkip":true,"gemBudget":null,"stop":false};
+      const applyCtl = () => {
+        const ctl = {
+          auto: CTL.auto === true,
+          stop: CTL.stop === true,
+          hours: Math.max(0.5, Number(CTL.hours) || 8),
+          bonus: CTL.bonus !== false,
+          allowSkip: CTL.allowSkip !== false,
+          gemBudget:
+            CTL.gemBudget == null || CTL.gemBudget === ""
+              ? Infinity
+              : Math.max(0, Number(CTL.gemBudget) || 0),
+        };
+        try {
+          if (panel && typeof panel.applyState === "function") {
+            panel.applyState({
+              hours: ctl.hours,
+              bonus: ctl.bonus,
+              allowSkip: ctl.allowSkip,
+              gemBudget: Number.isFinite(ctl.gemBudget) ? ctl.gemBudget : null,
+            });
+          }
+        } catch (_) {}
+
+        const label = `auto=${ctl.auto ? 1 : 0} ${ctl.hours}h ${ctl.bonus ? "+加倍" : "不加倍"} ${ctl.allowSkip ? "+跳冷却" : "不跳冷却"} 预算=${Number.isFinite(ctl.gemBudget) ? ctl.gemBudget : "不限"}`;
+
+        if (ctl.stop) {
+          logger.push("info", "ctl", `外部配置要求停止 · ${label}`);
+          if (keeper.active) keeper.stop("外部配置要求停止");
+          return;
+        }
+        if (!ctl.auto) {
+          logger.push("info", "ctl", `外部配置：不自动开始 · ${label}`);
+          return;
+        }
+        if (keeper.active) {
+          // 已在跑：只同步开关，不重启这一轮（重开会把已经攒的计时丢掉）。
+          keeper.setOptions({ bonus: ctl.bonus, allowSkip: ctl.allowSkip, gemBudget: ctl.gemBudget });
+          logger.push("info", "ctl", `外部配置：已在值守，仅同步开关 · ${label}`);
+          return;
+        }
+        rawStart({
+          hours: ctl.hours,
+          allowSkip: ctl.allowSkip,
+          bonus: ctl.bonus,
+          gemBudget: ctl.gemBudget,
+        });
+        logger.push("ok", "ctl", `外部配置：自动开始值守 · ${label}`, { boot: 1 });
+        Promise.resolve()
+          .then(() => keeper.run())
+          .catch(error => logger.push("err", "ctl", (error && error.message) || String(error)));
+      };
+      applyCtl();
     },
   );
 }
