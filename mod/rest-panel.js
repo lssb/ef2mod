@@ -4,7 +4,7 @@
 // 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
 // 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
 // 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040037";
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040043";
 
 const compact = value => {
   const n = Number(value) || 0;
@@ -24,7 +24,7 @@ export function installRestPanel(keeper, dock, options = {}) {
       <label style="white-space:nowrap">值守(小时)</label><input name="hours" type="number" min="0.5" step="0.5" value="8" style="width:100%;min-width:0">
       <label style="white-space:nowrap">钻石上限</label><input name="budget" type="number" min="0" step="500" placeholder="不限" style="width:100%;min-width:0">
     </div>
-    <div name="est" style="margin:-1px 0 0 0;color:#b8a98a;font-size:11px"></div>
+    <div name="est" style="margin:-1px 0 0 0;color:#b8a98a;font-size:11px;white-space:pre-line"></div>
     <div name="spend" style="margin:4px 0 0;color:#9fd6a6;font-size:11px;white-space:pre-line">钻石支出：加倍 + 跳冷却（值守中可随时改，立即生效）</div>
     <label style="display:flex;align-items:center;gap:5px;margin-top:5px;color:#e8d9b5">
       <input name="bonus" type="checkbox" checked style="width:auto"><span>领取时钻石加倍（1000 钻，勋章 ×2）</span>
@@ -96,9 +96,14 @@ export function installRestPanel(keeper, dock, options = {}) {
       if (est.claims) parts.push(`领 ${est.claims} 次${el("bonus").checked ? " ×加倍" : ""}`);
       if (est.skips) parts.push(`跳 ${est.skips} 次冷却`);
       const prefix = s.active ? "剩余时段" : "预计";
-      el("est").textContent = parts.length
+      const head = parts.length
         ? `${prefix}约 ${est.gems.toLocaleString()} 钻（${parts.join(" + ")}）`
         : `${prefix}不花钻石`;
+      // 多打一个 0 太容易了，而代价是几天的钻石。超过 12 小时就把天数摆出来。
+      const longHall = !s.active && hours > 12;
+      el("est").textContent = longHall
+        ? `${head}\n⚠ ${hours} 小时 ≈ ${(hours / 24).toFixed(1)} 天，确认不是多打了一个 0`
+        : head;
     } catch (_) {}
   };
 
@@ -211,6 +216,10 @@ export function installRestPanel(keeper, dock, options = {}) {
       rows.push(
         `→ ${verdict} · 记录 ${st.record ? compact(st.record) + "/分" : "未读到"} · 跳过 ${st.skipCost} 钻 · 钻石 ${compact(st.gems)}`
       );
+      // 把探测到的实时状态喂给 keeper：否则首屏永远显示"记录 未读到"，
+      // 花费估算也会从 skipCount=0 起算 —— 跳过单价已经涨到 1000 的时候报 62,000，实际要 78,000。
+      keeper.observe(st);
+      renderEstimate();
       el("probeOut").textContent = rows.join("\n");
     } catch (error) {
       el("probeOut").textContent = "探测异常：" + ((error && error.message) || error);

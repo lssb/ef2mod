@@ -256,11 +256,21 @@ export class RestKeeper {
     return true;
   }
 
+  /**
+   * 只读地喂一份实时状态进来：不开始值守、不发请求、不动任何计数。
+   * 面板的「探测」和首屏显示用它 —— 否则开始之前 `status()` 里全是 0，
+   * 记录（bestMedalPerMin）会显示"未读到"、花费估算会从 skipCount=0 起算（少报）。
+   */
+  observe(state) {
+    if (!state || typeof state !== "object") return this.state;
+    this.state = state;
+    this.report(this.status());
+    return this.state;
+  }
+
   /** 当前三个花钱开关的快照，面板用来回显。 */
   options() {
     return {
-      lastEarned: this.lastEarned,
-      warning: this.warning,
       bonus: this.bonus === true,
       allowSkip: this.allowSkip === true,
       gemBudget: this.gemBudget,

@@ -19,7 +19,7 @@
 // 拿它做决策会在一个没刷新的晚上反复空转。setUserData 只在动作成功后同步一下，
 // 让游戏自己的界面跟着走。
 export async function bootRest(scope, dock) {
-  return Promise.all([import("./rest-panel.js?v=202612040037"), import("./rest-keeper.js?v=202612040037")]).then(
+  return Promise.all([import("./rest-panel.js?v=202612040043"), import("./rest-keeper.js?v=202612040043")]).then(
     ([{ installRestPanel }, { RestKeeper, pickUser, toState }]) => {
       const soulRest = () => scope.services.getInstance().soulRest;
 
