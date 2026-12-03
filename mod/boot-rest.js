@@ -20,9 +20,9 @@
 // 让游戏自己的界面跟着走。
 export async function bootRest(scope, dock) {
   return Promise.all([
-    import("./rest-panel.js?v=202612040054"),
-    import("./rest-keeper.js?v=202612040054"),
-    import("./rest-log.js?v=202612040054"),
+    import("./rest-panel.js?v=202612040057"),
+    import("./rest-keeper.js?v=202612040057"),
+    import("./rest-log.js?v=202612040057"),
   ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }]) => {
       // 日志是这个模块唯一能"走出去"的东西：设备上没有 console（retail WebView），
       // 只能写 localStorage，再用电脑上的 adb 读回来（tools/watch.mjs）。

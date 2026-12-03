@@ -76,6 +76,10 @@ export function createDock() {
     "flex:none;padding:1px 6px;font:bold 14px/1.2 monospace;color:#eba9a0";
 
   const body = document.createElement("div");
+  // 五个工具的面板都在这个 body 里，内容长短差很多（状态页、休息页都长）。
+  // 原来 body 不滚、panel 又 overflow:hidden，加几行就会把底部的按钮顶出屏幕 —— 实测
+  // 休息页加了日志区之后正好把「开始值守」挤出可视区。这里给它一个上限 + 滚动。
+  body.style.cssText = "max-height:calc(76vh - 46px);overflow-y:auto;overscroll-behavior:contain";
 
   bar.append(tabsBox, hide);
   panel.append(bar, body);

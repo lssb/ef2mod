@@ -4,7 +4,7 @@
 // 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
 // 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
 // 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040054";
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040057";
 
 const compact = value => {
   const n = Number(value) || 0;
@@ -48,7 +48,7 @@ export function installRestPanel(keeper, dock, options = {}) {
       <button name="copy" style="flex:none;padding:1px 7px;font-size:11px">复制</button>
       <button name="wipe" style="flex:none;padding:1px 7px;font-size:11px">清空</button>
     </div>
-    <div name="log" style="margin-top:2px;color:#b0a48c;white-space:pre;font-size:10.5px;line-height:1.35;max-height:104px;overflow-y:auto;overflow-x:hidden;background:#1d1a14;border:1px solid #3a3227;border-radius:3px;padding:3px 4px"></div>
+    <div name="log" style="margin-top:2px;color:#b0a48c;white-space:pre;font-size:10.5px;line-height:1.35;max-height:88px;overflow-y:auto;overflow-x:hidden;background:#1d1a14;border:1px solid #3a3227;border-radius:3px;padding:3px 4px"></div>
     <div name="logTip" style="color:#8d7f66;font-size:10.5px;white-space:pre-line"></div>`;
   const el = name => content.querySelector(`[name="${name}"]`);
 
