@@ -28,8 +28,11 @@ export function createDock() {
 
   const root = document.createElement("div");
   root.id = "ef2-dock";
+  // 36px put the toggle inside the system status bar on a 720x1280 screen (the bar is ~52px there), so
+  // the top half of a 26px circle was unreachable and the panel looked like it had no entry at all.
+  // 80px clears the bar on every density seen so far and still sits above the game's own gear button.
   root.style.cssText =
-    "position:fixed;top:36px;left:6px;z-index:100000;display:none;box-sizing:border-box";
+    "position:fixed;top:80px;left:6px;z-index:100000;display:none;box-sizing:border-box";
 
   const toggle = document.createElement("button");
   toggle.type = "button";

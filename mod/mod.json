@@ -1,29 +1,29 @@
 {
-  "version": "202612031324",
-  "builtAt": "2026-12-03T13:24:19.806Z",
+  "version": "202612031326",
+  "builtAt": "2026-12-03T13:26:40.712Z",
   "entry": "ef2mod.js",
   "game": "1.18.95.2",
-  "sha": "a874f3a1d5b7",
+  "sha": "a7e559411bcf",
   "bases": [
-    "https://cdn.jsdelivr.net/gh/lssb/ef2mod@v202612031324/mod/"
+    "https://cdn.jsdelivr.net/gh/lssb/ef2mod@v202612031326/mod/"
   ],
   "files": {
     "api-guard.js": "acb41c70:1515",
-    "boot-mail.js": "99128090:5678",
-    "boot-mine.js": "63447df6:8092",
-    "boot-recruit.js": "bf08e86d:6097",
-    "boot-shop.js": "36a17ae3:6963",
-    "ef2mod.js": "48d34e64:1597",
+    "boot-mail.js": "f59c4dd1:5678",
+    "boot-mine.js": "fa602bfb:8092",
+    "boot-recruit.js": "82c81f8b:6097",
+    "boot-shop.js": "ffc9d4c2:6963",
+    "ef2mod.js": "4009aadb:1597",
     "mail-automation.js": "d2c7a7d3:8239",
-    "mail-panel.js": "a40860b0:6000",
+    "mail-panel.js": "77d0ab2f:6000",
     "mine-automation.js": "ec955310:14006",
-    "mine-panel.js": "fc5e9b83:7044",
-    "recruit-100.js": "2e7427c3:6645",
-    "recruit-automation.js": "00cfc3a9:14236",
-    "shop-automation.js": "643387c6:11066",
-    "shop-panel.js": "e6b7b5a6:6684",
+    "mine-panel.js": "9ed07145:7044",
+    "recruit-100.js": "ae95135f:6645",
+    "recruit-automation.js": "56f59d7c:14236",
+    "shop-automation.js": "73a16ef3:11066",
+    "shop-panel.js": "5aa5a1c6:6684",
     "status-panel.js": "775a9387:12467",
-    "ui-shell.js": "84119fdc:10230"
+    "ui-shell.js": "3849654d:10541"
   },
   "symbols": {
     "hire": "uY",

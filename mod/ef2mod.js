@@ -3,12 +3,12 @@
 // install() is called once the game's own module has finished evaluating. Each tool is installed
 // independently: a tool whose symbols went missing in a game update throws here and is skipped,
 // while the others (and the game) keep running.
-import { createDock } from "./ui-shell.js?v=202612031324";
-import { installStatusPanel } from "./status-panel.js?v=202612031324";
-import { bootRecruit } from "./boot-recruit.js?v=202612031324";
-import { bootMine } from "./boot-mine.js?v=202612031324";
-import { bootShop } from "./boot-shop.js?v=202612031324";
-import { bootMail } from "./boot-mail.js?v=202612031324";
+import { createDock } from "./ui-shell.js?v=202612031326";
+import { installStatusPanel } from "./status-panel.js?v=202612031326";
+import { bootRecruit } from "./boot-recruit.js?v=202612031326";
+import { bootMine } from "./boot-mine.js?v=202612031326";
+import { bootShop } from "./boot-shop.js?v=202612031326";
+import { bootMail } from "./boot-mail.js?v=202612031326";
 
 const TOOLS = [
   ["recruit", bootRecruit],

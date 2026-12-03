@@ -7,8 +7,8 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // `Unexpected token '<', "<!DOCTYPE "... is not valid JSON` is the gateway answering with HTML, not
 // the shop refusing the purchase — see api-guard.mjs for why that distinction matters here.
 // Re-exported because this module was its first home.
-import { isAmbiguousReply } from "./api-guard.js?v=202612031324";
-export { AMBIGUOUS_REPLY, isAmbiguousReply } from "./api-guard.js?v=202612031324";
+import { isAmbiguousReply } from "./api-guard.js?v=202612031326";
+export { AMBIGUOUS_REPLY, isAmbiguousReply } from "./api-guard.js?v=202612031326";
 
 export class RecruitAutomation {
   constructor(adapter, report = () => {}, onEvent = () => {}) {
