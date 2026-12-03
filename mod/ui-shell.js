@@ -21,7 +21,7 @@ const STYLE = {
 
 // Registration order would depend on which bootstrap finished importing first, and that is a race
 // (four of them load in parallel). Pinning the order keeps the tab strip stable between launches.
-const TAB_ORDER = ["recruit", "mine", "shop", "mail", "status"];
+const TAB_ORDER = ["recruit", "mine", "shop", "mail", "rest", "status"];
 
 export function createDock() {
   if (window.__ef2dock) return window.__ef2dock;

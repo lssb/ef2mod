@@ -1,0 +1,272 @@
+// 「休息」标签页。
+//
+// 能改的东西只有四个：值守多久、要不要跳冷却、要不要花钻石加倍、最多花多少。
+// 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
+// 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
+// 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040037";
+
+const compact = value => {
+  const n = Number(value) || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(1) + "B";
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
+  return String(Math.round(n));
+};
+
+export function installRestPanel(keeper, dock, options = {}) {
+  if (document.getElementById("rest-panel")) return;
+  const content = document.createElement("div");
+  content.id = "rest-panel";
+  content.innerHTML = `
+    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre-wrap;word-break:break-word"></div>
+    <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center">
+      <label style="white-space:nowrap">值守(小时)</label><input name="hours" type="number" min="0.5" step="0.5" value="8" style="width:100%;min-width:0">
+      <label style="white-space:nowrap">钻石上限</label><input name="budget" type="number" min="0" step="500" placeholder="不限" style="width:100%;min-width:0">
+    </div>
+    <div name="est" style="margin:-1px 0 0 0;color:#b8a98a;font-size:11px"></div>
+    <div name="spend" style="margin:4px 0 0;color:#9fd6a6;font-size:11px;white-space:pre-line">钻石支出：加倍 + 跳冷却（值守中可随时改，立即生效）</div>
+    <label style="display:flex;align-items:center;gap:5px;margin-top:5px;color:#e8d9b5">
+      <input name="bonus" type="checkbox" checked style="width:auto"><span>领取时钻石加倍（1000 钻，勋章 ×2）</span>
+    </label>
+    <label style="display:flex;align-items:center;gap:5px;margin-top:3px;color:#e8d9b5">
+      <input name="skip" type="checkbox" checked style="width:auto"><span>领完冷却时花钱跳过</span>
+    </label>
+    <label style="display:flex;align-items:center;gap:5px;margin-top:3px;color:#e8d9b5">
+      <input name="revive" type="checkbox" checked style="width:auto"><span>复活也用钻石加倍（500 钻）</span>
+    </label>
+    <div name="reviveState" style="margin:-1px 0 0 20px;color:#b8a98a;font-size:11px"></div>
+    <div style="display:flex;gap:6px;margin-top:6px">
+      <button name="run" style="flex:3">开始值守</button><button name="stop" style="flex:2" disabled>停止</button>
+      <button name="probe" style="flex:1.4" title="只读：读一次 getState，把原始字段打出来，不做任何动作">探测</button>
+    </div>
+    <div name="probeOut" style="margin-top:4px;color:#9fb6d6;white-space:pre-wrap;font-size:11px;word-break:break-word"></div>
+    <div name="status" style="margin-top:5px;color:#e8d9b5;white-space:pre-line">就绪</div>
+    <div name="warn" style="margin-top:2px;color:#e8c07a;white-space:pre-wrap;font-size:11px"></div>
+    <div name="log" style="margin-top:2px;color:#b8a98a;white-space:pre;font-size:11px;max-height:58px;overflow:hidden"></div>`;
+  const el = name => content.querySelector(`[name="${name}"]`);
+
+  // 复活加倍是游戏自己的一份设置（autoSetting.gem），不跟随每次值守，所以单独同步。
+  const syncRevive = async () => {
+    if (typeof options.reviveSettings !== "function") {
+      el("revive").disabled = true;
+      el("reviveState").textContent = "（拿不到游戏设置）";
+      return;
+    }
+    try {
+      const current = await options.reviveSettings();
+      if (!current) {
+        el("revive").disabled = true;
+        el("reviveState").textContent = "（拿不到游戏设置）";
+        return;
+      }
+      el("revive").checked = current.gem;
+      el("reviveState").textContent = current.on
+        ? "自动复活已开 · 加倍生效"
+        : "自动复活未开，加倍暂时不触发";
+    } catch (error) {
+      el("reviveState").textContent = "读取失败：" + ((error && error.message) || error);
+    }
+  };
+
+  const lines = [];
+  const pushLine = text => {
+    lines.push(text);
+    while (lines.length > 4) lines.shift();
+    el("log").textContent = lines.join("\n");
+  };
+
+  const renderEstimate = () => {
+    try {
+      // skipCost 是 200 × (count + 1)，反推当前已跳次数，估算才不会低。
+      const st = keeper.state;
+      const skipCount = st && st.skipCost ? Math.max(0, Math.round(st.skipCost / 200) - 1) : 0;
+      const s = keeper.status();
+      // 值守中报"剩余时段"的量，报整夜会一直显示一个已经花掉的价格。
+      const hours = s.active && s.until
+        ? Math.max(0, s.until - Date.now()) / 3600000
+        : Math.max(0.5, Number(el("hours").value) || 8);
+      const est = estimateCost({
+        hours,
+        bonus: el("bonus").checked,
+        allowSkip: el("skip").checked,
+        skipCount,
+      });
+      const parts = [];
+      if (est.claims) parts.push(`领 ${est.claims} 次${el("bonus").checked ? " ×加倍" : ""}`);
+      if (est.skips) parts.push(`跳 ${est.skips} 次冷却`);
+      const prefix = s.active ? "剩余时段" : "预计";
+      el("est").textContent = parts.length
+        ? `${prefix}约 ${est.gems.toLocaleString()} 钻（${parts.join(" + ")}）`
+        : `${prefix}不花钻石`;
+    } catch (_) {}
+  };
+
+  const render = () => {
+    try {
+      const s = keeper.status();
+      const st = keeper.state;
+      const record = Number(st && st.record) || 0;
+      const full = record * 240 * 0.8; // 4h × 记录 × 基础 80% 效率
+      const left = s.until ? Math.max(0, s.until - Date.now()) : 0;
+      el("values").textContent = [
+        s.active ? `值守中 · 剩 ${fmtLeft(left)}` : s.message || "空闲",
+        `已领 ${s.claims} 次${s.doubled ? `（加倍 ${s.doubled} 次）` : ""} · 回收 ${s.keptHours.toFixed(2)}h / 已过 ${s.elapsedHours.toFixed(2)}h` +
+          (s.lastEarned ? ` · 上次到账 ${compact(s.lastEarned)}` : ""),
+        record ? `记录 ${compact(record)}/分 · 单次满额约 ${compact(full)}` : "记录 未读到",
+      ].join("\n");
+      el("spend").textContent = s.active
+        ? `钻石支出：${s.spending}（值守中可随时改，下一次决策就生效）`
+        : `钻石支出：${keeper.describeSpending()}`;
+      // 到账校验的结论单独一行、换个颜色 —— 它比"花了多少钻"更值得看。
+      el("warn").textContent = s.warning ? "⚠ " + s.warning : "";
+      el("status").textContent =
+        `${s.message}` +
+        (s.gemsSpent ? ` · 共花 ${s.gemsSpent} 钻` : "") +
+        (s.failures ? ` · 连续失败 ${s.failures}` : "") +
+        (s.error ? `\n${s.error}` : "");
+      el("run").disabled = s.active;
+      el("stop").disabled = !s.active;
+      // 探测是只读的，值守中也允许点（getState 本身有请求去重）。
+      // 只有"值守时长"在跑起来之后锁住（它决定 until，中途改会让计时语义变模糊）。
+      // 加倍 / 跳冷却 / 预算三件事必须能在值守中切换 —— 那正是"不是全程都要花钻"的入口。
+      el("hours").disabled = s.active;
+    } catch (error) {
+      el("values").textContent = "读取失败: " + ((error && error.message) || error);
+    }
+  };
+
+  keeper.report = () => render();
+  keeper.onEvent = event => {
+    if (event.type === "ok") pushLine(`✓ ${event.label}${event.message ? " " + event.message : ""}`);
+    else if (event.type === "refused") pushLine(`✕ ${event.label} 被拒 ${event.message || ""}`);
+    else if (event.type === "error") pushLine(`✕ ${event.label} ${event.message || ""}`);
+    else if (event.type === "start") pushLine(`▸ ${event.label}`);
+    else if (event.type === "stop") pushLine(`■ ${event.label}`);
+  };
+
+  el("run").onclick = async event => {
+    event.stopPropagation();
+    if (keeper.active) return;
+    lines.length = 0;
+    el("log").textContent = "";
+    // 留空 = 不限。三件事都要：加倍、跳冷却、不因一笔开支挤掉另一笔。
+    const rawBudget = String(el("budget").value || "").trim();
+    const started = keeper.start({
+      hours: Math.max(0.5, Number(el("hours").value) || 8),
+      allowSkip: el("skip").checked,
+      bonus: el("bonus").checked,
+      gemBudget: rawBudget === "" ? Infinity : Math.max(0, Number(rawBudget) || 0),
+    });
+    if (!started) return;
+    render();
+    try {
+      await keeper.run();
+    } catch (error) {
+      // 到账校验的结论单独一行、换个颜色 —— 它比"花了多少钻"更值得看。
+      el("warn").textContent = s.warning ? "⚠ " + s.warning : "";
+      el("status").textContent = (error && error.message) || String(error);
+    }
+    render();
+  };
+  el("stop").onclick = event => {
+    event.stopPropagation();
+    keeper.stop("手动停止");
+  };
+  // 只读探测：把服务端原始字段的类型/值打出来。
+  // 存在的意义是"别靠推理" —— 首夜之前点一下，字段名或类型不对会当场露出来。
+  const shortValue = value => {
+    if (value === null || value === undefined) return "—";
+    const text = String(value);
+    return text.length > 26 ? text.slice(0, 23) + "…" : text;
+  };
+  el("probe").onclick = async event => {
+    event.stopPropagation();
+    if (typeof options.probe !== "function") {
+      el("probeOut").textContent = "探测不可用：bootstrap 没提供 probe";
+      return;
+    }
+    el("probe").disabled = true;
+    el("probeOut").textContent = "读取中…";
+    try {
+      const result = await options.probe();
+      if (!result || result.ok !== true) {
+        el("probeOut").textContent =
+          `探测失败：${(result && result.error) || "未知"}` +
+          (result && result.topKeys && result.topKeys.length
+            ? `\n顶层字段：${result.topKeys.join(", ")}`
+            : "");
+        return;
+      }
+      const rows = Object.entries(result.raw).map(
+        ([key, info]) => `${key.padEnd(20)} ${String(info.type).padEnd(7)} ${shortValue(info.value)}`
+      );
+      const st = result.parsed;
+      const left = st.resting ? Math.max(0, (st.endAt || st.startAt + 144e5) - Date.now()) : 0;
+      const verdict = st.resting
+        ? `休息中 · 剩 ${fmtLeft(left)}`
+        : st.nextStartAt > Date.now()
+          ? `冷却中 · 剩 ${fmtLeft(st.nextStartAt - Date.now())}`
+          : "可以开新一段";
+      rows.push(
+        `→ ${verdict} · 记录 ${st.record ? compact(st.record) + "/分" : "未读到"} · 跳过 ${st.skipCost} 钻 · 钻石 ${compact(st.gems)}`
+      );
+      el("probeOut").textContent = rows.join("\n");
+    } catch (error) {
+      el("probeOut").textContent = "探测异常：" + ((error && error.message) || error);
+    } finally {
+      el("probe").disabled = false;
+    }
+  };
+
+  // 运行中拨开关：不走 start()，直接改 keeper 的当前参数，并立刻重新决策。
+  const applySpending = (notify = true) => {
+    const rawBudget = String(el("budget").value || "").trim();
+    keeper.setOptions({
+      bonus: el("bonus").checked,
+      allowSkip: el("skip").checked,
+      gemBudget: rawBudget === "" ? Infinity : Math.max(0, Number(rawBudget) || 0),
+    });
+    renderEstimate();
+    if (notify && keeper.active) pushLine(`钻石支出 → ${keeper.describeSpending()}`);
+  };
+  for (const name of ["bonus", "skip", "budget"]) {
+    el(name).addEventListener("change", () => applySpending(true));
+  }
+
+  el("revive").onchange = async event => {
+    event.stopPropagation();
+    const want = el("revive").checked;
+    el("revive").disabled = true;
+    try {
+      if (typeof options.setReviveBonus === "function") await options.setReviveBonus(want);
+      pushLine(want ? "复活加倍 已开" : "复活加倍 已关");
+    } catch (error) {
+      el("revive").checked = !want;
+      pushLine("复活设置失败：" + ((error && error.message) || error));
+    } finally {
+      syncRevive();
+    }
+  };
+
+  dock.register({
+    id: "rest",
+    label: "休息",
+    element: content,
+    // 不依赖任何界面是否打开：getState 在任何屏幕上都能读。
+    isAvailable: () => true,
+    // 值守中必须报告 busy —— 应用更新会 reload 页面，那一夜就断了。
+    isBusy: () => keeper.active,
+    refresh: () => render(),
+  });
+
+  for (const name of ["hours", "bonus", "skip"]) {
+    el(name).addEventListener("input", renderEstimate);
+    el(name).addEventListener("change", renderEstimate);
+  }
+  renderEstimate();
+  syncRevive();
+  setInterval(() => {
+    if (dock.isOpen()) render();
+  }, 1000);
+}
