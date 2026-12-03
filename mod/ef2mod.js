@@ -3,12 +3,12 @@
 // install() is called once the game's own module has finished evaluating. Each tool is installed
 // independently: a tool whose symbols went missing in a game update throws here and is skipped,
 // while the others (and the game) keep running.
-import { createDock } from "./ui-shell.js?v=202612031326";
-import { installStatusPanel } from "./status-panel.js?v=202612031326";
-import { bootRecruit } from "./boot-recruit.js?v=202612031326";
-import { bootMine } from "./boot-mine.js?v=202612031326";
-import { bootShop } from "./boot-shop.js?v=202612031326";
-import { bootMail } from "./boot-mail.js?v=202612031326";
+import { createDock } from "./ui-shell.js?v=202612031328";
+import { installStatusPanel } from "./status-panel.js?v=202612031328";
+import { bootRecruit } from "./boot-recruit.js?v=202612031328";
+import { bootMine } from "./boot-mine.js?v=202612031328";
+import { bootShop } from "./boot-shop.js?v=202612031328";
+import { bootMail } from "./boot-mail.js?v=202612031328";
 
 const TOOLS = [
   ["recruit", bootRecruit],
@@ -39,9 +39,13 @@ export async function install(ctx) {
   dock.start();
   window.__ef2mod.installed = {
     from: ctx.config && ctx.config.version,
-    failures: missing,
-    symbols: Object.keys(scope).filter(key => scope[key] !== undefined).length,
+    failures: missing,    symbols: Object.keys(scope).filter(key => scope[key] !== undefined).length,
   };
-  if (missing.length) console.warn("[ef2mod] tools that did not install:", missing);
+  // The console is unreachable on a retail phone, so a tool that failed to install has to reach the
+  // same log the status tab reads — otherwise the only symptom is a missing tab and no reason for it.
+  if (missing.length) {
+    console.warn("[ef2mod] tools that did not install:", missing);
+    if (typeof ctx.record === "function") ctx.record("install", missing.join(" | "));
+  }
   return window.__ef2mod.installed;
 }

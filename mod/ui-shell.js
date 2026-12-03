@@ -166,7 +166,11 @@ export function createDock() {
       button.style.cursor = ok ? "pointer" : "default";
     }
     available = live.length > 0;
-    root.style.display = available ? "block" : "none";
+    // The toggle stays on screen even when every tool reports itself unavailable. It used to hide at
+    // that point, which turned a broken install into an invisible one: the status tab — the only place
+    // that says *why* nothing works — was behind the same entrance that had just disappeared. The tabs
+    // that are unavailable are greyed out inside the panel instead.
+    root.style.display = "block";
     paintToggle();
     if (!available) {
       if (open) setOpen(false);

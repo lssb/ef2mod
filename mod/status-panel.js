@@ -234,8 +234,19 @@ export function installStatusPanel(scope, dock, extra) {
   el("bases").textContent = [].concat(state.bases || [])
     .map(base => (base === state.dir ? "▶ " : "  ") + base)
     .join("\n") || "（没有可用的源）";
-  render();
-  setInterval(render, 1000);
+  // Never let a rendering fault keep the tab unregistered: this panel is the only place a failure can
+  // be read on a retail phone, so it has to survive its own bugs.
+  const safeRender = () => {
+    try {
+      render();
+    } catch (error) {
+      try {
+        el("head").textContent = "状态页渲染失败：" + ((error && error.message) || error);
+      } catch (_) { /* nothing left to report into */ }
+    }
+  };
+  safeRender();
+  setInterval(safeRender, 1000);
 
   dock.register({
     id: "status",
