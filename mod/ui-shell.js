@@ -30,9 +30,10 @@ export function createDock() {
   root.id = "ef2-dock";
   // 36px put the toggle inside the system status bar on a 720x1280 screen (the bar is ~52px there), so
   // the top half of a 26px circle was unreachable and the panel looked like it had no entry at all.
-  // 80px clears the bar on every density seen so far and still sits above the game's own gear button.
+  // 100px clears the status bar and the avatar on a 360x640 CSS viewport (density 320), which is what
+  // this device reports; the game's own gear button sits well below it.
   root.style.cssText =
-    "position:fixed;top:80px;left:6px;z-index:100000;display:none;box-sizing:border-box";
+    "position:fixed;top:100px;left:6px;z-index:100000;display:none;box-sizing:border-box";
 
   const toggle = document.createElement("button");
   toggle.type = "button";
@@ -82,6 +83,7 @@ export function createDock() {
   let current = null;
   let open = false;
   let available = false;
+  let reported = false;
 
   const remember = (key, value) => {
     try {
@@ -171,6 +173,25 @@ export function createDock() {
     // that says *why* nothing works — was behind the same entrance that had just disappeared. The tabs
     // that are unavailable are greyed out inside the panel instead.
     root.style.display = "block";
+
+    // One-shot self report. There is no console and no debug socket on a retail build, so when the dock
+    // is not where it should be the only way to ask "is it the DOM, the viewport or the layering" is to
+    // leave the answer somewhere readable afterwards.
+    if (!reported) {
+      reported = true;
+      try {
+        const rect = root.getBoundingClientRect();
+        window.localStorage.setItem("ef2ui.diag", JSON.stringify({
+          live: live.length,
+          tools: tools.map(tool => tool.id),
+          display: root.style.display,
+          rect: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)],
+          viewport: [window.innerWidth, window.innerHeight],
+          dpr: window.devicePixelRatio,
+          inBody: !!root.isConnected,
+        }));
+      } catch (_) { /* storage may be closed; the visual check still stands */ }
+    }
     paintToggle();
     if (!available) {
       if (open) setOpen(false);
