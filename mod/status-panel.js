@@ -111,11 +111,19 @@ export function installStatusPanel(scope, dock, extra) {
     // The second layer: what we read while building this, not what a player needs. Keeping it mounted
     // but hidden rather than rebuilt on demand means 调试 is a display toggle, so a tap cannot land on
     // a node that is being replaced underneath it — the failure this panel already has a comment about.
+    // When the next automatic check is due. In the debug layer rather than the visible one: the
+    // schedule is a 5/10/20/30-minute ladder, and "下一次 5 分钟后" changing every tick is noise for
+    // a player while still being the fastest way to tell a live timer from a dead one.
+    const nextCheck = update.nextAt
+      ? `下次检查 ${new Date(update.nextAt).toTimeString().slice(0, 5)}（${Math.max(0, Math.round((update.nextAt - Date.now()) / 60000))} 分钟后）`
+      : "";
+
     const detail = [
       `origin ${location.origin}`,
       `${state.status || "?"}  ·  源 ${state.from || "?"}`,
       `sha ${state.sha || "-"}  ·  符号 ${symbols.length} 个`,
       `工具 ${installed.failures && installed.failures.length ? installed.failures.length + " 个失败：" + installed.failures.join(" | ") : "全部就绪"}`,
+      nextCheck,
       (state.log || []).slice(-4).join("\n"),
     ].filter(Boolean).join("\n");
 
