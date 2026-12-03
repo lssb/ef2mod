@@ -16,7 +16,7 @@
 // Claimed mail stays in the list with `receivedAt` set, which is why everything here filters on
 // `receivedAt` instead of counting rows.
 export async function bootMail(scope, dock) {
-  return Promise.all([import("./mail-panel.js?v=202612040043"), import("./mail-automation.js?v=202612040043")]).then(
+  return Promise.all([import("./mail-panel.js?v=202612040045"), import("./mail-automation.js?v=202612040045")]).then(
     ([{ installMailPanel }, { readMailbox }]) => {
       const PAGE_SIZE = 100;
       let snapshot = readMailbox(null);

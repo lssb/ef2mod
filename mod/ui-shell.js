@@ -62,7 +62,11 @@ export function createDock() {
   bar.style.cssText = "display:flex;align-items:center;gap:4px;margin-bottom:7px";
 
   const tabsBox = document.createElement("div");
-  tabsBox.style.cssText = "display:flex;gap:3px;flex:1;min-width:0;overflow:hidden";
+  // 六个标签之后总宽度已经超过容器，原来 overflow:hidden 会把最后一个（状态页）裁成半个字。
+  // 改成横向可滑动 + 收紧内边距：宁可滑一下，也不要让标签显示成"e"。
+  tabsBox.style.cssText =
+    "display:flex;gap:3px;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;" +
+    "scrollbar-width:none;-ms-overflow-style:none;white-space:nowrap";
 
   const hide = document.createElement("button");
   hide.type = "button";
@@ -243,7 +247,7 @@ export function createDock() {
       button.type = "button";
       button.textContent = tool.label;
       button.style.cssText =
-        `flex:none;padding:2px 7px;border-radius:4px;border:1px solid #5c4a33;background:transparent;` +
+        `flex:none;padding:2px 5px;border-radius:4px;border:1px solid #5c4a33;background:transparent;` +
         `color:${STYLE.dim};font:11px/1.3 monospace;cursor:pointer;white-space:nowrap`;
       button.onpointerdown = event => event.stopPropagation();
       button.onclick = event => {
