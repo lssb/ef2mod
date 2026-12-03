@@ -62,10 +62,15 @@ export function installStatusPanel(scope, dock, extra) {
     } else if (update.best) updateLine = "更新 已是最新";
     else updateLine = "更新 没有源回答（不影响工具）";
 
+    const payload = state.payload || {};
+    const runningFrom = payload.dir
+      ? (payload.dir === "/ef2mod/" ? "快照" : "远端") + (payload.retried ? "（重试）" : "")
+      : "加载中";
+
     const text = [
       `origin ${location.origin}`,
       `${state.status || "?"}  ·  源 ${state.from || "?"}`,
-      `载荷 v${running}${state.sha ? " " + state.sha : ""}${fileCount ? "  ·  " + fileCount + " 文件" : ""}`,
+      `载荷 v${running}${state.sha ? " " + state.sha : ""}${fileCount ? " · " + fileCount + " 文件" : ""}  ·  取用 ${runningFrom}`,
       gameLine,
       `符号 ${symbols.length} 个  ·  工具 ${installed.failures ? installed.failures.length + " 个失败" : "全部就绪"}`,
       updateLine,
