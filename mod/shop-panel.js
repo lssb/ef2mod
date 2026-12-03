@@ -3,14 +3,14 @@
 // Scope is the 礼包 + 限时 tabs (main=0, sub in {0,1}); 普通 is skipped by rule. The list underneath
 // is read-only: it shows what the loop is about to buy and how much of each limit is left. Mail is
 // its own tab now — collecting is not part of buying, and payment mail needs a different claim path.
-import { ShopAutomation } from "./shop-automation.js?v=202612031338";
+import { ShopAutomation } from "./shop-automation.js?v=202612032005";
 
 export function installShopPanel(adapter, dock) {
   if (document.getElementById("shop-panel")) return;
   const content = document.createElement("div");
   content.id = "shop-panel";
   content.innerHTML = `
-    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre"></div>
+    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre-wrap;word-break:break-word"></div>
     <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center">
       <label style="white-space:nowrap">轮数</label><input name="rounds" type="number" min="1" step="1" value="30" style="width:100%;min-width:0">
       <label style="white-space:nowrap">粉钻预算</label><input name="budget" type="number" min="0" step="1000" value="1000000" style="width:100%;min-width:0">
@@ -41,13 +41,16 @@ export function installShopPanel(adapter, dock) {
       // and says so, instead of multiplying by a made-up limit.
       const total = red.reduce((sum, offer) => sum + Number(offer.price), 0);
       const skipped = Number(s.filtered) || 0;
-      el("values").textContent =
-        `粉钻 ${s.redGem}   礼包+限时 ${red.length} 件 · 各买一次约 ${total} 粉钻\n` +
-        (s.error
-          ? `配置 ${s.products} 件 · 查询失败：${s.error}`
-          : skipped
-            ? `另有 ${skipped} 件普通，按规则跳过`
-            : `配置 ${s.products} 件`);
+      // Three short lines instead of one long one. The old single line was 40+ characters of
+      // interpolated text with no wrapping, so it ran straight out of a 268px panel and over the
+      // game — and the longer the account's gem count, the worse it got. Even split in two the second
+      // line landed at 249 of 250 usable pixels, which is not a fix, it is a delay: one more digit
+      // and it wraps mid-phrase. Each line below is short by construction; the wrap style is the net.
+      el("values").textContent = [
+        `粉钻 ${s.redGem} · 礼包+限时 ${red.length} 件`,
+        s.error ? `配置 ${s.products} 件 · 查询失败：${s.error}` : `各买一次约 ${total} 粉钻`,
+        skipped ? `另 ${skipped} 件普通按规则跳过` : "",
+      ].filter(Boolean).join("\n");
       el("list").textContent = red.length
         ? red.slice(0, 5).map(offer => `${String(offer.name).slice(0, 10)} ${offer.price} 购${offer.bought ?? 0}/${offer.limit || "∞"}`).join("\n")
         : `（无可买）${s.preview || "未查询"}`;

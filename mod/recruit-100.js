@@ -8,20 +8,20 @@
 // so unlocking it buys one hero for 10000 gems. Measured against the live server, not guessed.
 //
 // The frame (corner toggle, tabs, folding) lives in ui-shell.mjs; this file only owns the contents.
-import { RecruitAutomation } from "./recruit-automation.js?v=202612031338";
-import { openToolScreen } from "./ui-shell.js?v=202612031338";
+import { RecruitAutomation } from "./recruit-automation.js?v=202612032005";
+import { openToolScreen } from "./ui-shell.js?v=202612032005";
 
 export function installRecruit100(adapter, dock) {
   if (document.getElementById("recruit-100")) return;
   const content = document.createElement("div");
   content.id = "recruit-100";
   content.innerHTML = `
-    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre"></div>
+    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre-wrap;word-break:break-word"></div>
     <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center">
       <label style="white-space:nowrap">轮数</label><input name="rounds" type="number" min="1" step="1" value="20" style="width:100%;min-width:0">
-      <label style="white-space:nowrap">钻预算</label><input name="gems" type="number" min="1" step="1" value="50000" style="width:100%;min-width:0">
-      <label style="white-space:nowrap">勋预算</label><input name="medals" type="number" min="1" step="1" value="200000" style="width:100%;min-width:0">
-      <label style="white-space:nowrap">间隔 ms</label><input name="gap" type="number" min="100" step="50" value="400" style="width:100%;min-width:0">
+      <label style="white-space:nowrap">钻石预算</label><input name="gems" type="number" min="1" step="1" value="50000" style="width:100%;min-width:0">
+      <label style="white-space:nowrap">勋章预算</label><input name="medals" type="number" min="1" step="1" value="200000" style="width:100%;min-width:0">
+      <label style="white-space:nowrap">请求间隔ms</label><input name="gap" type="number" min="100" step="50" value="400" style="width:100%;min-width:0">
     </div>
     <label style="display:flex;align-items:center;gap:5px;margin-top:6px;color:#cbb98f">
       <input name="medalOnly" type="checkbox">只买勋章商品
@@ -44,7 +44,7 @@ export function installRecruit100(adapter, dock) {
   const render = () => {
     try {
       const s = adapter.state();
-      el("values").textContent = `钻 ${s.gem}   勋 ${s.medal}\n仓库 ${s.heroes}（${s.kinds} 种）`;
+      el("values").textContent = `钻石 ${s.gem}   勋章 ${s.medal}\n仓库 ${s.heroes}（${s.kinds} 种）`;
     } catch (error) {
       el("values").textContent = "读取失败: " + ((error && error.message) || error);
     }
@@ -54,7 +54,7 @@ export function installRecruit100(adapter, dock) {
     el("status").textContent =
       `${status.message} · 英雄 ${status.obtained ?? 0} · ${status.completed} 轮 · 请求 ${status.requests ?? 0}` +
       (status.healed ? ` · 自愈 ${status.healed}` : "") +
-      ` · 钻 ${status.gemSpent} · 勋 ${status.medalSpent}`;
+      ` · 钻石 ${status.gemSpent} · 勋章 ${status.medalSpent}`;
     el("c").disabled = status.running;
     el("stop").disabled = !status.running;
     // Leaving the screen stops the run (see the watch below), so the button must not offer that
@@ -128,11 +128,11 @@ export function installRecruit100(adapter, dock) {
   });
 
   // Leaving the recruit screen must stop the loop: the panel is gone, so an error would be silent.
+  // Render first, stop second. The early return used to skip the refresh whenever the recruit screen
+  // was closed — the common case — so the panel kept whatever it had read at boot, before login had
+  // filled the user object: 钻石/勋章 showed 0 until the player happened to open 招募.
   setInterval(() => {
-    if (!adapter.onScreen()) {
-      if (automation.running) automation.stop();
-      return;
-    }
     if (dock.isOpen()) render();
+    if (!adapter.onScreen() && automation.running) automation.stop();
   }, 400);
 }

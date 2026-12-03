@@ -7,14 +7,14 @@
 // The list underneath is read-only. It exists to answer "what is stuck in there", because the
 // interesting case is not the spam — it is the one payment mail the server refuses, which blocks
 // nothing but silently keeps the reward.
-import { MailAutomation } from "./mail-automation.js?v=202612031338";
+import { MailAutomation } from "./mail-automation.js?v=202612032005";
 
 export function installMailPanel(adapter, dock) {
   if (document.getElementById("mail-panel")) return;
   const content = document.createElement("div");
   content.id = "mail-panel";
   content.innerHTML = `
-    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre"></div>
+    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre-wrap;word-break:break-word"></div>
     <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center">
       <label style="white-space:nowrap">轮数</label><input name="rounds" type="number" min="1" step="1" value="4" style="width:100%;min-width:0">
       <label style="white-space:nowrap">间隔 ms</label><input name="gap" type="number" min="100" step="50" value="400" style="width:100%;min-width:0">

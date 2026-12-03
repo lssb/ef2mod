@@ -49,10 +49,14 @@ export function createDock() {
   const panel = document.createElement("div");
   panel.id = "ef2-dock-panel";
   panel.hidden = true;
+  // `overflow:hidden` is the frame's own guarantee: a panel is a fixed 268px column, and any tab that
+  // interpolates a number the game decides (a gem count, an offer name) could otherwise draw outside
+  // the border and over the game. Wrapping each text block is the fix; clipping is what makes a missed
+  // one look like a clipped line instead of a broken layout.
   panel.style.cssText =
     `margin-top:5px;width:268px;box-sizing:border-box;background:${STYLE.frame};color:${STYLE.text};` +
     `border:1px solid ${STYLE.edge};border-radius:8px;padding:8px;font:12px/1.45 monospace;` +
-    "box-shadow:0 3px 12px #0008";
+    "box-shadow:0 3px 12px #0008;overflow:hidden";
 
   const bar = document.createElement("div");
   bar.style.cssText = "display:flex;align-items:center;gap:4px;margin-bottom:7px";
@@ -177,21 +181,47 @@ export function createDock() {
     // that are unavailable are greyed out inside the panel instead.
     root.style.display = "block";
 
-    // One-shot self report. There is no console and no debug socket on a retail build, so when the dock
-    // is not where it should be the only way to ask "is it the DOM, the viewport or the layering" is to
-    // leave the answer somewhere readable afterwards.
-    if (!reported) {
-      reported = true;
+    // Self report. There is no console and no debug socket on a retail build, so when the dock is not
+    // where it should be the only way to ask "is it the DOM, the viewport or the layering" is to leave
+    // the answer somewhere readable afterwards.
+    //
+    // It refreshes instead of firing once: a one-shot report only says the dock was correct *at boot*,
+    // which is exactly when the game has not drawn its stage yet. The counter tells a later reader
+    // whether they are looking at the first paint or the steady state.
+    //
+    // `hit` is the deciding probe. `elementFromPoint` walks the real paint order over the toggle's
+    // centre, so it separates the two failure modes that look identical on a screenshot:
+    //   hit = our button  -> the DOM stack is right and nothing is painted: a compositing problem
+    //   hit = someone else -> something is genuinely on top, and that element is named
+    // Without it, "invisible but laid out" is a guess in both directions.
+    if (reported < 40) {
+      reported += 1;
       try {
         const rect = root.getBoundingClientRect();
+        const button = toggle.getBoundingClientRect();
+        const cs = window.getComputedStyle(toggle);
+        const cx = button.left + button.width / 2;
+        const cy = button.top + button.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        const name = node => (node ? `${node.tagName.toLowerCase()}#${node.id || "-"}.${(node.className && node.className.toString().slice(0, 24)) || "-"}` : "null");
         window.localStorage.setItem("ef2ui.diag", JSON.stringify({
+          n: reported,
           live: live.length,
           tools: tools.map(tool => tool.id),
           display: root.style.display,
           rect: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)],
+          toggle: [Math.round(button.left), Math.round(button.top), Math.round(button.width), Math.round(button.height)],
+          style: [cs.display, cs.visibility, cs.opacity, cs.backgroundColor, cs.borderTopWidth, cs.color, toggle.textContent],
+          hit: name(hit),
+          hitIsUs: hit === toggle || root.contains(hit),
+          // The layer above the canvas is the whole question; the parent chain of whatever is on top
+          // says how the game promoted it.
+          hitZ: hit ? window.getComputedStyle(hit).zIndex : "-",
+          hitPos: hit ? window.getComputedStyle(hit).position : "-",
           viewport: [window.innerWidth, window.innerHeight],
           dpr: window.devicePixelRatio,
           inBody: !!root.isConnected,
+          parent: root.parentNode ? root.parentNode.tagName : "-",
         }));
       } catch (_) { /* storage may be closed; the visual check still stands */ }
     }
@@ -239,6 +269,19 @@ export function createDock() {
 
     isOpen: () => open,
     close: () => setOpen(false),
+
+    // Whether any tool is mid-run. The loader asks before applying an update, because applying one
+    // reloads the page and a reload between two purchases of a 20-round run destroys the run — the
+    // panel is gone, the account is somewhere in the middle, and nothing recorded where.
+    isBusy() {
+      return tools.some(tool => {
+        try {
+          return !!(tool.isBusy && tool.isBusy());
+        } catch (_) {
+          return false;
+        }
+      });
+    },
     start() {
       // Every bootstrap calls this and they all get the same singleton; only the first one may
       // install the poll loop, or availability would be recomputed once per bootstrap per tick.

@@ -5,15 +5,15 @@
 // aiming at untouched blocks instead of wandering over cleared ones.
 //
 // The frame lives in ui-shell.mjs; this file only owns the contents.
-import { MineAutomation, chooseWithMode } from "./mine-automation.js?v=202612031338";
-import { openToolScreen } from "./ui-shell.js?v=202612031338";
+import { MineAutomation, chooseWithMode } from "./mine-automation.js?v=202612032005";
+import { openToolScreen } from "./ui-shell.js?v=202612032005";
 
 export function installMinePanel(adapter, dock) {
   if (document.getElementById("mine-panel")) return;
   const content = document.createElement("div");
   content.id = "mine-panel";
   content.innerHTML = `
-    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre"></div>
+    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre-wrap;word-break:break-word"></div>
     <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center">
       <label style="white-space:nowrap">锤数上限</label><input name="swings" type="number" min="0" step="1" value="20" style="width:100%;min-width:0">
       <label style="white-space:nowrap">连挖轮数</label><input name="rounds" type="number" min="0" step="1" value="1" style="width:100%;min-width:0">
@@ -135,11 +135,10 @@ export function installMinePanel(adapter, dock) {
     refresh: render,
   });
 
+  // Render first, stop second — see the same comment in recruit-100.mjs: the early return left the
+  // panel showing the numbers it read at boot, when the user object was still empty.
   setInterval(() => {
-    if (!adapter.onScreen()) {
-      if (automation.running) automation.stop();
-      return;
-    }
     if (dock.isOpen()) render();
+    if (!adapter.onScreen() && automation.running) automation.stop();
   }, 400);
 }

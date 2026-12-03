@@ -1,9 +1,11 @@
 // Loader status tab — the only place the loader can be inspected, because a retail WebView has no
 // console and no remote debugging socket.
 //
-// It answers four questions that used to cost a rebuild each: which base the config came from, how
-// many of the minified symbols resolved, when a source is unreachable — the actual error the request
-// threw, and what kind of request can leave the page at all.
+// Two audiences, two layers. What a player needs is three lines: which payload runs, whether it
+// matches this game build, and whether an update is waiting. What *we* need — origin, the source the
+// config came from, the payload hash, the symbol count, the four-request reachability probe, the
+// source override — used to sit in the same column and made the tab unreadable on a 360px screen.
+// It is all still here, one tap away behind 调试.
 //
 // Controls sit at the top of the panel on purpose. Everything a panel puts in its lower half was
 // found to eat taps in this WebView while the same buttons near the top worked; keeping them high is
@@ -11,19 +13,23 @@
 const css = `
   <div name="head" style="margin:0 0 6px;color:#e8d9b5;white-space:pre-line"></div>
   <div style="display:flex;gap:6px;margin-top:4px">
-    <button name="diag" style="flex:1">链路诊断</button>
     <button name="check" style="flex:1">检查更新</button>
+    <button name="debug" style="flex:1">调试</button>
   </div>
-  <div style="display:flex;gap:4px;margin-top:4px">
-    <input name="base" placeholder="http://192.168.1.5:8138/mod/" style="flex:1;min-width:0">
-  </div>
-  <div style="display:flex;gap:4px;margin-top:4px">
-    <button name="save" style="flex:1">保存源</button>
-    <button name="reload" style="flex:1">重载</button>
-    <button name="reset" style="flex:1">回快照</button>
-  </div>
-  <div name="bases" style="margin-top:6px;color:#9fb8d7;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto"></div>
-  <div name="log" style="margin-top:4px;color:#b8a98a;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:70px;overflow:hidden"></div>`;
+  <div name="dbg" hidden>
+    <div name="detail" style="margin-top:6px;color:#9fb8d7;font-size:11px;white-space:pre-wrap;word-break:break-all"></div>
+    <div style="display:flex;gap:6px;margin-top:4px">
+      <button name="diag" style="flex:1">链路诊断</button>
+      <button name="reload" style="flex:1">重载</button>
+      <button name="reset" style="flex:1">回快照</button>
+    </div>
+    <div style="display:flex;gap:4px;margin-top:4px">
+      <input name="base" placeholder="http://192.168.1.5:8138/mod/" style="flex:1;min-width:0">
+      <button name="save" style="flex:none">保存源</button>
+    </div>
+    <div name="bases" style="margin-top:6px;color:#9fb8d7;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto"></div>
+    <div name="log" style="margin-top:4px;color:#b8a98a;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:70px;overflow:hidden"></div>
+  </div>`;
 
 export function installStatusPanel(scope, dock, extra) {
   if (document.getElementById("ef2-status-panel")) return;
@@ -32,11 +38,26 @@ export function installStatusPanel(scope, dock, extra) {
   box.innerHTML = css;
   const el = name => box.querySelector(`[name="${name}"]`);
 
+  // Two layers, one switch. The state is deliberately not remembered: every launch opens on the three
+  // lines a player needs, and 调试 is one tap away when they are not enough.
+  let debugging = false;
+  const setDebug = next => {
+    debugging = next;
+    el("dbg").hidden = !next;
+    el("debug").textContent = next ? "收起" : "调试";
+  };
+  const revealDebug = () => { if (!debugging) setDebug(true); };
+  el("debug").onclick = event => {
+    event.stopPropagation();
+    setDebug(!debugging);
+  };
+
   const mod = () => window.__ef2mod || {};
   // Writing the same text every second rebuilds the text node and reflows the panel — which is a
   // reflow under the finger at the moment a tap lands, and that is how a button ends up doing
   // nothing. Only touch the DOM when the text actually changed.
   let lastHead = "";
+  let lastDetail = "";
   const render = () => {
     const state = mod();
     const installed = state.installed || {};
@@ -62,30 +83,49 @@ export function installStatusPanel(scope, dock, extra) {
       updateLine = `更新 已是最新（忽略 v${bad}：版本号更大但构建更早）`;
     }
     else if (update.outcome === "latest") updateLine = "更新 已是最新";
-    else if (!update.at) updateLine = "更新 未检查（启动 5 秒后自动查）";
+    else if (!update.at) updateLine = "更新 未检查（启动后自动检查）";
     else if (update.best && update.best.cfg && update.best.cfg.version !== running) {
       updateLine = `更新 远端 v${update.best.cfg.version}`;
     } else if (update.best) updateLine = "更新 已是最新";
     else updateLine = "更新 没有源回答（不影响工具）";
 
+    // Where the payload actually came from. Kept in the visible layer because it answers the only
+    // question an update raises: did it take effect, or is this still the copy inside the APK?
     const payload = state.payload || {};
     const runningFrom = payload.dir
       ? (payload.dir === "/ef2mod/" ? "快照" : "远端") + (payload.retried ? "（重试）" : "")
       : "加载中";
 
     const text = [
+      `载荷 v${running}${fileCount ? " · " + fileCount + " 文件" : ""}`,
+      // Its own line: 载荷 + 取用 + 游戏 on one line overflowed 268px and split the phrase. Three short
+      // lines read better than one wrapped one on the screen this panel actually runs on.
+      `取用 ${runningFrom}`,
+      gameLine,
+      updateLine,
+      // A payload whose symbol table no longer matches the bundle is the one failure that makes every
+      // tab lie about itself, so it stays in the visible layer rather than behind 调试.
+      symbols.length ? "" : "（符号全空：mod.json 与这个游戏版本对不上）",
+    ].filter(Boolean).join("\n");
+
+    // The second layer: what we read while building this, not what a player needs. Keeping it mounted
+    // but hidden rather than rebuilt on demand means 调试 is a display toggle, so a tap cannot land on
+    // a node that is being replaced underneath it — the failure this panel already has a comment about.
+    const detail = [
       `origin ${location.origin}`,
       `${state.status || "?"}  ·  源 ${state.from || "?"}`,
-      `载荷 v${running}${state.sha ? " " + state.sha : ""}${fileCount ? " · " + fileCount + " 文件" : ""}  ·  取用 ${runningFrom}`,
-      gameLine,
-      `符号 ${symbols.length} 个  ·  工具 ${installed.failures ? installed.failures.length + " 个失败" : "全部就绪"}`,
-      updateLine,
-      symbols.length ? "" : "（符号全空：mod.json 与这个游戏版本对不上）",
+      `sha ${state.sha || "-"}  ·  符号 ${symbols.length} 个`,
+      `工具 ${installed.failures && installed.failures.length ? installed.failures.length + " 个失败：" + installed.failures.join(" | ") : "全部就绪"}`,
       (state.log || []).slice(-4).join("\n"),
     ].filter(Boolean).join("\n");
+
     if (text !== lastHead) {
       lastHead = text;
       el("head").textContent = text;
+    }
+    if (detail !== lastDetail) {
+      lastDetail = detail;
+      el("detail").textContent = detail;
     }
   };
 
@@ -169,6 +209,9 @@ export function installStatusPanel(scope, dock, extra) {
         ? "没有可采纳的新版本（只有更新的才会被采用）"
         : "没有可用的源";
     el("bases").textContent = head + "\n" + lines.join("\n");
+    // A dead source is the one result that needs the detail, so show it instead of printing the report
+    // into a box nobody can see.
+    if (report.some(([, got]) => String(got).slice(0, 1) === "✗")) revealDebug();
   };
 
 
