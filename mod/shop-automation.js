@@ -15,7 +15,7 @@
 // purchasable), buy each still-available offer once. Repeating rounds is what empties a product
 // whose limit is above one; the loop stops on the first round that buys nothing, which is the
 // definition of "sold out" here. Mail collection is a separate module (mail-automation.mjs).
-import { isAmbiguousReply } from "./api-guard.js?v=202612031314";
+import { isAmbiguousReply } from "./api-guard.js?v=202612031316";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
