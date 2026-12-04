@@ -20,9 +20,9 @@
 // 让游戏自己的界面跟着走。
 export async function bootRest(scope, dock) {
   return Promise.all([
-    import("./rest-panel.js?v=202612042206"),
-    import("./rest-keeper.js?v=202612042206"),
-    import("./rest-log.js?v=202612042206"),
+    import("./rest-panel.js?v=202612042213"),
+    import("./rest-keeper.js?v=202612042213"),
+    import("./rest-log.js?v=202612042213"),
   ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }]) => {
       // 日志是这个模块唯一能"走出去"的东西：设备上没有 console（retail WebView），
       // 只能写 localStorage，再用电脑上的 adb 读回来（tools/watch.mjs）。
@@ -35,7 +35,7 @@ export async function bootRest(scope, dock) {
       const logger = createLogger({ store: storage });
       // 载荷自报版本：这是判断"设备到底加载了哪一版"的唯一可靠依据。
       // leveldb 里的版本串会被 snappy 块压缩打断，grep 得到的是旧版，别拿它当证据。
-      logger.push("info", "boot", `页面载入 · ${location.pathname || "/"} · build 202612042206`, { boot: 1 });
+      logger.push("info", "boot", `页面载入 · ${location.pathname || "/"} · build 202612042213`, { boot: 1 });
       const soulRest = () => scope.services.getInstance().soulRest;
 
       // 日期字段（soulRestStartAt 等）在服务端是 ISO 字符串，必须走 new Date 而不是 Number ——
@@ -232,7 +232,7 @@ export async function bootRest(scope, dock) {
       //   auto:false      不自动开始（只在页面载入时判一次）
       //   stop:true       主动停掉正在跑的一轮（下一版发布后重开页面即生效）
       //   hours/bonus/allowSkip/gemBudget  同面板那四个开关，会把面板一起摆正
-      const CTL = /*@ctl@*/ {"auto":true,"hours":8,"bonus":true,"allowSkip":true,"gemBudget":null,"stop":false,"diagnose":false};
+      const CTL = /*@ctl@*/ {"auto":false,"hours":8,"bonus":true,"allowSkip":true,"gemBudget":null,"stop":false,"diagnose":false};
       const applyCtl = () => {
         const ctl = {
           auto: CTL.auto === true,
