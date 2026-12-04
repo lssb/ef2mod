@@ -8,8 +8,8 @@
 // so unlocking it buys one hero for 10000 gems. Measured against the live server, not guessed.
 //
 // The frame (corner toggle, tabs, folding) lives in ui-shell.mjs; this file only owns the contents.
-import { RecruitAutomation } from "./recruit-automation.js?v=202612041015";
-import { openToolScreen } from "./ui-shell.js?v=202612041015";
+import { RecruitAutomation } from "./recruit-automation.js?v=202612042159";
+import { openToolScreen } from "./ui-shell.js?v=202612042159";
 
 export function installRecruit100(adapter, dock) {
   if (document.getElementById("recruit-100")) return;
