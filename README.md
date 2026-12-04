@@ -147,7 +147,10 @@ LAN 机构建的载荷会把 `bases[0]` 写成 LAN 地址，那台机器一关�
 - `mod/ef2mod.js` — 入口，`install()` 逐个装工具，单个工具失败不影响其他
 - `mod/ui-shell.js` — 面板与悬浮球
 - `mod/status-panel.js` — 状态页（版本、源、符号数、更新检查）
-- `mod/boot-*.js` — 四个工具的面板装配
+- `mod/boot-*.js` — 五个工具的面板装配（含 `boot-mine.js`：矿场页接官方模块）
 - `mod/*-automation.js` — 自动化逻辑
 
-> 第五个工具「矿场」已于 2026-12-04 下线：游戏在 OTA `1.18.95.3` 里下发了自己的 AUTO（复用游戏自带药丸 + 后验/搜索求解器），功能重叠且更强。源码留在 `archive/mine/`，官方实现解剖见 `docs/mine-auto-anatomy.md`。要恢复就把 `tools/build-mod.mjs` 里注释掉的三行与 `bootMine` 加回来。
+> 「矿场」这一页 2026-12-04 换过一次骨架：自研挖矿下线（源码在 `archive/mine/`），改成**官方 AUTO 的遥控器** ——
+> 1.18.95.3 起客户端把矿场做成了"bundle 预埋钩子 + `assets/mine/*.js` 随 OTA 下发"，`ef2Mine.ctl.setOn()` 就是那颗药丸按钮。
+> 我们包一层 `ctl.shown()` 实现"进场即开挖"，用 `ef2MineKit().main()` 保留自研逻辑的入口（`board.onPointerDown`）。
+> 结构、常量、能搬的东西都在 `docs/mine-auto-anatomy.md`。
