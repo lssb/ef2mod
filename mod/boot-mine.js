@@ -9,7 +9,7 @@
 //   1. 包一层 ctl.shown()，让"进场即开挖"成为我们的策略，而不是靠人去点那颗药丸；
 //   2. 用 ef2MineKit() 拿到 board，验证我们自己的逻辑能不能驱动同一个棋盘（试一锤）。
 export async function bootMine(scope, dock) {
-  return import("./mine-auto-panel.js?v=202612042232").then(({ installMineAutoPanel }) => {
+  return import("./mine-auto-panel.js?v=202612042241").then(({ installMineAutoPanel }) => {
     const loadModule = scope.mineLoader;
     const kitOf = scope.mineKit;
 
@@ -108,6 +108,24 @@ export async function bootMine(scope, dock) {
       }
     };
 
+    const setAuto = value => {
+      if (!ctl) throw new Error("先连接模块");
+      if (!dig || !dig.parent) throw new Error("矿场没开");
+      ctl.setOn(Boolean(value));
+      return value ? "AUTO 已开（官方求解器在挖）" : "AUTO 已关";
+    };
+
+    // 游戏自己的入口是 Navigation.goMine() → MinePopup.show()（中间有 maxWave 门禁，早就过了）。
+    // show() 不是"显示开关"：它会拉 /mine/status、建界面、startGame —— 和点那个图标一样。
+    const open = async () => {
+      const Popup = scope.mine;
+      if (!Popup || typeof Popup.getInstance !== "function") throw new Error("没有 MinePopup 锚点");
+      const popup = Popup.getInstance();
+      if (!popup) throw new Error("拿不到 MinePopup 实例");
+      await popup.show();
+      return "已打开，等这一局的棋盘";
+    };
+
     // 自研逻辑的最小验证：不看血量表、不算收益，只挑第一个还站着的格子打一锤。
     // 意义在于证明"我们的代码能驱动同一个棋盘"—— 用的是游戏自己的 onPointerDown，
     // 锤子数、4X、忙碌、越界、格子已空这些检查一个都不用我们复制。
@@ -140,8 +158,8 @@ export async function bootMine(scope, dock) {
     };
 
     // 留在 window 上：以后 adb 里没法 eval，但控制台/面板都够用，也方便再写脚本时先探一下。
-    window.__ef2mine = { load, status, arm, oneHit };
+    window.__ef2mine = { load, status, arm, setAuto, open, oneHit };
 
-    installMineAutoPanel({ status, load, arm, oneHit }, dock);
+    installMineAutoPanel({ status, load, arm, setAuto, open, oneHit }, dock);
   });
 }

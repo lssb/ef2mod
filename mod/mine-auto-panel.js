@@ -22,9 +22,14 @@ export function installMineAutoPanel(adapter, dock) {
   content.innerHTML = `
     <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre-wrap;word-break:break-word"></div>
     <div style="display:flex;gap:6px">
-      <button name="load" style="flex:2">连接模块</button>
+      <button name="open" style="flex:2">打开矿场</button>
       <button name="arm" style="flex:3">进场自动开挖</button>
       <button name="hit" style="flex:2">试一锤</button>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:4px">
+      <button name="load" style="flex:2">连接模块</button>
+      <button name="on" style="flex:1">开</button>
+      <button name="off" style="flex:1">关</button>
     </div>
     <div name="status" style="margin-top:5px;color:#e8d9b5;white-space:pre-line">就绪</div>
     <div name="log" style="margin-top:2px;color:#b8a98a;white-space:pre;font-size:11px;max-height:46px;overflow:hidden"></div>`;
@@ -72,6 +77,30 @@ export function installMineAutoPanel(adapter, dock) {
     }
     render();
   };
+
+  el("open").onclick = async () => {
+    el("status").textContent = "打开矿场…";
+    try {
+      el("status").textContent = await adapter.open();
+      note("打开矿场");
+    } catch (error) {
+      el("status").textContent = "打不开：" + ((error && error.message) || error);
+      note("打开失败");
+    }
+    render();
+  };
+
+  for (const value of [true, false]) {
+    el(value ? "on" : "off").onclick = () => {
+      try {
+        el("status").textContent = adapter.setAuto(value);
+        note(value ? "AUTO 开" : "AUTO 关");
+      } catch (error) {
+        el("status").textContent = "切换失败：" + ((error && error.message) || error);
+      }
+      render();
+    };
+  }
 
   el("arm").onclick = async () => {
     try {
