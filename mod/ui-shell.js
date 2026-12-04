@@ -21,9 +21,9 @@ const STYLE = {
 
 // Registration order would depend on which bootstrap finished importing first, and that is a race
 // (four of them load in parallel). Pinning the order keeps the tab strip stable between launches.
-// "mine" keeps its slot although the tool is no longer installed: the official lab client grew its
-// own AUTO in 1.18.95.3 (docs/mine-auto-anatomy.md), so the tab is gone — but if ours ever comes back
-// it should land in the same place, not at the end.
+// "mine" keeps its slot although it is no longer a digger: since 1.18.95.3 the official client
+// ships its own AUTO as an OTA module (docs/mine-auto-anatomy.md), so our tab is a remote control
+// for that switch, not a second implementation — and it still belongs right after 招募.
 const TAB_ORDER = ["recruit", "mine", "shop", "mail", "rest", "status"];
 
 export function createDock() {

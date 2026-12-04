@@ -3,7 +3,7 @@
 // Scope is the 礼包 + 限时 tabs (main=0, sub in {0,1}); 普通 is skipped by rule. The list underneath
 // is read-only: it shows what the loop is about to buy and how much of each limit is left. Mail is
 // its own tab now — collecting is not part of buying, and payment mail needs a different claim path.
-import { ShopAutomation } from "./shop-automation.js?v=202612042217";
+import { ShopAutomation } from "./shop-automation.js?v=202612042232";
 
 export function installShopPanel(adapter, dock) {
   if (document.getElementById("shop-panel")) return;
