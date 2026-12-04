@@ -4,7 +4,7 @@
 // 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
 // 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
 // 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040138";
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612040946";
 
 const compact = value => {
   const n = Number(value) || 0;
@@ -427,6 +427,48 @@ export function installRestPanel(keeper, dock, options = {}) {
   onTap(el("run2"), doStart);
   onTap(el("stop2"), doStop);
 
+  // 诊断：这一排按钮为什么点不动。
+  // 之前的排查全是"把坐标挪 20px 再试一次"，那是在拿坐标猜层级。elementFromPoint 走真实绘制顺序，
+  // 一次就能把两种完全不同的原因分开：
+  //   hit = 按钮自己  → DOM 层级没问题，问题在事件合成/触摸派发
+  //   hit = 别的元素  → 确实有东西盖在上面，而且它是谁、哪个 position/z-index 都在名字里
+  // 顺带把祖先链上第一个 pointer-events 不是 auto 的节点找出来 —— 那是最容易被人忽略的一种"点不动"。
+  const diagnose = () => {
+    const out = [];
+    const tag = node => {
+      if (!node) return "null";
+      const name = node.getAttribute && node.getAttribute("name");
+      const cls = node.className && node.className.toString().slice(0, 18).replace(/\s+/g, ".");
+      return `${node.tagName.toLowerCase()}${name ? ":" + name : ""}${cls ? "." + cls : ""}`;
+    };
+    for (const key of ["run", "stop", "probe", "run2", "stop2", "copy", "wipe"]) {
+      const node = el(key);
+      if (!node) {
+        out.push(`diag ${key} MISSING`);
+        continue;
+      }
+      const box = node.getBoundingClientRect();
+      const cx = box.left + box.width / 2;
+      const cy = box.top + box.height / 2;
+      const stack = document.elementsFromPoint(cx, cy).slice(0, 3);
+      const hit = stack[0] || null;
+      let pe = "auto";
+      for (let n = node; n && n !== document.documentElement; n = n.parentElement) {
+        const value = window.getComputedStyle(n).pointerEvents;
+        if (value && value !== "auto") {
+          pe = `${tag(n)}=${value}`;
+          break;
+        }
+      }
+      out.push(
+        `diag ${key} rect=${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.width)}x${Math.round(box.height)}` +
+          ` hit=${tag(hit)} self=${hit === node ? 1 : 0} stack=${stack.map(tag).join(">")}` +
+          ` pe=${pe} disabled=${node.disabled ? 1 : 0} vp=${window.innerWidth}x${window.innerHeight}`,
+      );
+    }
+    return out;
+  };
+
   // 给 boot-rest 用：载入时把上次的开关摆回去，开始/改开关时顺手落盘。
-  return { readState, applyState };
+  return { readState, applyState, diagnose };
 }

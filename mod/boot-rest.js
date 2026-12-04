@@ -20,9 +20,9 @@
 // 让游戏自己的界面跟着走。
 export async function bootRest(scope, dock) {
   return Promise.all([
-    import("./rest-panel.js?v=202612040138"),
-    import("./rest-keeper.js?v=202612040138"),
-    import("./rest-log.js?v=202612040138"),
+    import("./rest-panel.js?v=202612040946"),
+    import("./rest-keeper.js?v=202612040946"),
+    import("./rest-log.js?v=202612040946"),
   ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }]) => {
       // 日志是这个模块唯一能"走出去"的东西：设备上没有 console（retail WebView），
       // 只能写 localStorage，再用电脑上的 adb 读回来（tools/watch.mjs）。
@@ -230,7 +230,7 @@ export async function bootRest(scope, dock) {
       //   auto:false      不自动开始（只在页面载入时判一次）
       //   stop:true       主动停掉正在跑的一轮（下一版发布后重开页面即生效）
       //   hours/bonus/allowSkip/gemBudget  同面板那四个开关，会把面板一起摆正
-      const CTL = /*@ctl@*/ {"auto":true,"hours":8,"bonus":true,"allowSkip":true,"gemBudget":null,"stop":false};
+      const CTL = /*@ctl@*/ {"auto":false,"hours":8,"bonus":true,"allowSkip":true,"gemBudget":null,"stop":false,"diagnose":true};
       const applyCtl = () => {
         const ctl = {
           auto: CTL.auto === true,
@@ -283,6 +283,25 @@ export async function bootRest(scope, dock) {
           .catch(error => logger.push("err", "ctl", (error && error.message) || String(error)));
       };
       applyCtl();
+
+      // 诊断模式：自己把面板打开、量一遍、写日志、再关掉 —— 不需要任何人碰屏幕。
+      // 只在 CTL.diagnose 为真时跑一次，因为面板一闪而过对玩家是打扰。
+      if (CTL.diagnose === true) {
+        try {
+          dock.focus("rest");
+          setTimeout(() => {
+            try {
+              const rows =
+                panel && typeof panel.diagnose === "function" ? panel.diagnose() : ["diag unavailable"];
+              for (const row of rows) logger.push("info", "diag", row);
+            } catch (error) {
+              logger.push("err", "diag", (error && error.message) || String(error));
+            }
+          }, 1800);
+        } catch (error) {
+          logger.push("err", "diag", (error && error.message) || String(error));
+        }
+      }
     },
   );
 }

@@ -9,7 +9,7 @@
 // purchase (that path costs 10000 gems per hero, measured against the live server).
 // The dock is a singleton: whichever bootstrap loads first builds it, the other one joins.
 export async function bootRecruit(scope, dock) {
-  return import("./recruit-100.js?v=202612040138").then(({ installRecruit100 }) => {
+  return import("./recruit-100.js?v=202612040946").then(({ installRecruit100 }) => {
     installRecruit100({
     // Two levels on purpose. `available` decides whether the dock shows the tab, and it stays
     // permissive: the panel only reads data that exists everywhere, and a tab that can never be
