@@ -184,6 +184,11 @@ export class RestKeeper {
     this.busy = false;
     this.inFlight = "";
     this.failures = 0;
+    // 每一轮值守的代号。stop() / start() 都会 +1，run() 记住自己是哪一代。
+    // 没有它会出现这种真实竞态：点「停止」后立刻点「开始」，stop() 只把 active 置 false 并
+    // wake()，而旧 run() 的 while 要等下一次循环判断才发现 —— 而那一刻 start() 已经把
+    // active 又设回 true，旧循环于是继续跑，和新起的 run() 并存：两倍决策、两倍花钻。
+    this.runId = 0;
     // run() 的等待句柄：setOptions 改参数时把它摘掉，让循环立刻重新决策，
     // 而不是等满这一轮（最长 10 分钟）才发现"哦，开关变了"。
     this.sleepResolve = null;
@@ -251,6 +256,7 @@ export class RestKeeper {
     if (this.active) return false;
     this.active = true;
     this.stopRequested = false;
+    this.runId += 1; // 新一轮：上一代 run() 若有残留，会因代号不符而退出
     this.failures = 0;
     this.claims = 0;
     this.doubled = 0;
@@ -335,6 +341,8 @@ export class RestKeeper {
     if (!this.active) return;
     this.stopRequested = true;
     this.active = false;
+    // 让还在跑的那一代 run() 立刻失效，不等它转完当前这一步。
+    this.runId += 1;
     this.wake();
     this.lastAction = reason;
     this.emit({ type: "stop", label: "stop", message: reason });
@@ -531,11 +539,14 @@ export class RestKeeper {
   }
 
   async run() {
+    // 记住自己属于哪一轮：stop() 之后 active 会被 start() 重新置 true，
+    // 只靠 active 判断会让旧循环复活。代号对不上就退出。
+    const myRun = this.runId;
+    if (!this.active) return; // 已经被停掉：不要把它重新拉起来（否则"停止"无效）
     this.stopRequested = false;
-    this.active = true;
-    while (this.active && !this.stopRequested) {
+    while (this.active && !this.stopRequested && this.runId === myRun) {
       const plan = await this.step();
-      if (!this.active || this.stopRequested) break;
+      if (!this.active || this.stopRequested || this.runId !== myRun) break;
       if (!Number.isFinite(plan.delayMs)) break;
       // 上限 10 分钟一轮：本地时钟/服务端时钟漂移时也能自愈，不会一睡到底。
       const wait = Math.min(Math.max(1000, Number(plan.delayMs) || 30000), 600000);
@@ -548,7 +559,8 @@ export class RestKeeper {
         }, wait);
       });
     }
-    this.active = false;
+    // 只有"这一代"才有资格把 active 关掉；中途被 stop/start 换掉的那一代不许动它。
+    if (this.runId === myRun) this.active = false;
   }
 }
 

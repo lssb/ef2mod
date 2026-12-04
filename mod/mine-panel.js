@@ -5,8 +5,8 @@
 // aiming at untouched blocks instead of wandering over cleared ones.
 //
 // The frame lives in ui-shell.mjs; this file only owns the contents.
-import { MineAutomation, chooseWithMode } from "./mine-automation.js?v=202612041006";
-import { openToolScreen } from "./ui-shell.js?v=202612041006";
+import { MineAutomation, chooseWithMode } from "./mine-automation.js?v=202612041015";
+import { openToolScreen } from "./ui-shell.js?v=202612041015";
 
 export function installMinePanel(adapter, dock) {
   if (document.getElementById("mine-panel")) return;

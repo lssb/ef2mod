@@ -4,7 +4,7 @@
 // 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
 // 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
 // 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612041006";
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612041015";
 
 const compact = value => {
   const n = Number(value) || 0;
@@ -222,29 +222,46 @@ export function installRestPanel(keeper, dock, options = {}) {
   // 「▶ 开始」。后者不是美化，是逃生门 —— 实测「开始值守/停止/探测」那一整条横带的命中区会被
   // 什么东西压住（同一面板里复制/清空/复选框都正常，上下左右偏移 20px 也打不中），
   // 而这套东西的用途是"人睡了、机器自己跑"，不能把启动能力绑在一个可能失效的按钮上。
-  const doStart = async event => {
+  const doStart = event => {
     event.stopPropagation();
-    if (keeper.active) return;
-    lines.length = 0;
-    el("log").textContent = "";
-    // 留空 = 不限。三件事都要：加倍、跳冷却、不因一笔开支挤掉另一笔。
-    const rawBudget = String(el("budget").value || "").trim();
-    const started = keeper.start({
-      hours: Math.max(0.5, Number(el("hours").value) || 8),
-      allowSkip: el("skip").checked,
-      bonus: el("bonus").checked,
-      gemBudget: rawBudget === "" ? Infinity : Math.max(0, Number(rawBudget) || 0),
-    });
-    if (!started) return;
-    render();
+    // 整条启动路径必须自带兜底。这段代码跑在设备上没有 console 的 WebView 里，
+    // 抛出的异常只会静静消失，用户看到的就是"点了没反应"。所以任何失败都要落到状态行上。
     try {
-      await keeper.run();
+      if (keeper.active) return;
+      // 这里原来是 `lines.length = 0` —— `lines` 早已重命名成 `fallback`，这一行漏改，
+      // 而且它在这个文件里再没有第二处定义。后果不是"清空日志失败"，是整个 handler
+      // 在第一步就抛 ReferenceError：keeper.start() 从未执行，于是开始按钮
+      // "有 hover、无动作"。2026-12-04 用户报"能点停止、点不动开始"，根因就是这一行。
+      fallback.length = 0;
+      el("log").textContent = "（还没有日志）";
+      // 留空 = 不限。三件事都要：加倍、跳冷却、不因一笔开支挤掉另一笔。
+      const rawBudget = String(el("budget").value || "").trim();
+      const started = keeper.start({
+        hours: Math.max(0.5, Number(el("hours").value) || 8),
+        allowSkip: el("skip").checked,
+        bonus: el("bonus").checked,
+        gemBudget: rawBudget === "" ? Infinity : Math.max(0, Number(rawBudget) || 0),
+      });
+      if (!started) {
+        el("status").textContent = "没启动：keeper 认为已经在跑";
+        return;
+      }
+      render();
+      // run() 是整轮值守的循环（最长 8 小时），这里**不能 await** —— 一 await，这个 handler
+      // 就悬到值守结束；而且它中途抛的任何异常都会被误报成"开始失败"。
+      // 写成自兜底的游离调用，失败直接落到状态行和日志里。
+      Promise.resolve(keeper.run()).catch(error => {
+        const msg = (error && error.message) || String(error);
+        el("status").textContent = "值守循环异常：" + msg;
+        pushLine("✕ 值守循环异常 " + msg);
+        render();
+      });
+      render();
     } catch (error) {
-      // 到账校验的结论单独一行、换个颜色 —— 它比"花了多少钻"更值得看。
-      el("warn").textContent = s.warning ? "⚠ " + s.warning : "";
-      el("status").textContent = (error && error.message) || String(error);
+      const msg = (error && error.message) || String(error);
+      el("status").textContent = "开始失败：" + msg;
+      pushLine("✕ 开始失败 " + msg);
     }
-    render();
   };
   el("run").onclick = doStart;
   const doStop = event => {
