@@ -4,7 +4,7 @@
 // 后三个**值守中也能改**，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
 // 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
 // 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612041001";
+import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612041006";
 
 const compact = value => {
   const n = Number(value) || 0;
@@ -19,12 +19,12 @@ export function installRestPanel(keeper, dock, options = {}) {
   const content = document.createElement("div");
   content.id = "rest-panel";
   content.innerHTML = `
-    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre-wrap;word-break:break-word"></div>
+    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre-wrap;word-break:break-word;min-height:54px"></div>
     <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center">
       <label style="white-space:nowrap">值守(小时)</label><input name="hours" type="number" min="0.5" step="0.5" value="8" style="width:100%;min-width:0">
       <label style="white-space:nowrap">钻石上限</label><input name="budget" type="number" min="0" step="500" placeholder="不限" style="width:100%;min-width:0">
     </div>
-    <div name="est" style="margin:-1px 0 0 0;color:#b8a98a;font-size:11px;white-space:pre-line"></div>
+    <div name="est" style="margin:-1px 0 0 0;color:#b8a98a;font-size:11px;white-space:pre-line;min-height:26px"></div>
     <div name="spend" style="margin:4px 0 0;color:#9fd6a6;font-size:11px;white-space:pre-line">钻石支出：加倍 + 跳冷却（值守中可随时改，立即生效）</div>
     <label style="display:flex;align-items:center;gap:5px;margin-top:5px;color:#e8d9b5">
       <input name="bonus" type="checkbox" checked style="width:auto"><span>领取时钻石加倍（1000 钻，勋章 ×2）</span>
@@ -35,7 +35,7 @@ export function installRestPanel(keeper, dock, options = {}) {
     <label style="display:flex;align-items:center;gap:5px;margin-top:3px;color:#e8d9b5">
       <input name="revive" type="checkbox" checked style="width:auto"><span>复活也用钻石加倍（500 钻）</span>
     </label>
-    <div name="reviveState" style="margin:-1px 0 0 20px;color:#b8a98a;font-size:11px"></div>
+    <div name="reviveState" style="margin:-1px 0 0 20px;color:#b8a98a;font-size:11px;min-height:14px"></div>
     <div style="display:flex;gap:6px;margin-top:6px">
       <button name="run" style="flex:3">开始值守</button><button name="stop" style="flex:2" disabled>停止</button>
       <button name="probe" style="flex:1.4" title="只读：读一次 getState，把原始字段打出来，不做任何动作">探测</button>
@@ -54,25 +54,21 @@ export function installRestPanel(keeper, dock, options = {}) {
     <div name="logTip" style="color:#8d7f66;font-size:10.5px;white-space:pre-line"></div>`;
   const el = name => content.querySelector(`[name="${name}"]`);
 
-  // 按钮要用 pointerdown 绑，不能只绑 click。
+  // 按钮只绑 click。
   //
-  // 实测（2026-12-04 01:20，adb input tap + TAB/ENTER 两条路都试了）：这个 WebView 不合成 click。
-  // 同一个面板里，用 pointerdown 绑的关闭按钮能关，用 onclick 绑的「开始值守」「探测」点上去
-  // 毫无反应 —— 日志一行不写、状态一直是"就绪"，而复选框因为走 change 反而正常。
-  // 表现极容易被误判成"按钮坏了"或"点了没反应"，实际是事件类型没覆盖到。
-  // 所以两条都绑，并用时间戳去重，免得一次触摸同时触发 pointerdown 和 click 各跑一遍
-  // （那会让"开始/停止"这种开关型按钮自己把自己抵消掉）。
+  // 这里曾经有一大段错误结论：说是"这个 WebView 不合成 click，所以只能绑 pointerdown"。
+  // 2026-12-04 上午实测推翻了它 —— 同一面板里头部标签、关闭、以及"停止"都能正常响应 adb 的 tap，
+  // 那说明 click 是合成的，事件链路是通的。
+  //
+  // 真正的两个原因是：
+  //   1) 值守在跑时「开始值守」被 disabled（`el("run").disabled = s.active`）。Chrome 对禁用按钮
+  //      仍然应用 :hover，所以按下去会亮一下、然后什么都不发生 —— 看起来像"按钮坏了"。
+  //   2) 面板每秒重排（状态行/预计/日志长度都在变），任何提前几秒取到的坐标都会漂 20~50px。
+  //      我这半天点不中，全是点在按钮上下方的空白里。
+  // 处置：文案随状态改（已在值守/开始值守）＋ 给会变长的文字块固定高度，让这一行不再移动。
   const onTap = (node, handler) => {
     if (!node) return;
-    let last = 0;
-    const fire = event => {
-      const now = Date.now();
-      if (now - last < 500) return;
-      last = now;
-      handler(event);
-    };
-    node.addEventListener("pointerdown", fire);
-    node.addEventListener("click", fire);
+    node.addEventListener("click", handler);
   };
 
   // 复活加倍是游戏自己的一份设置（autoSetting.gem），不跟随每次值守，所以单独同步。
@@ -195,6 +191,10 @@ export function installRestPanel(keeper, dock, options = {}) {
         (s.failures ? ` · 连续失败 ${s.failures}` : "") +
         (s.error ? `\n${s.error}` : "");
       el("run").disabled = s.active;
+      // 文案跟着状态走。原因很具体：禁用按钮在 Chrome 里**仍然会**响应 :hover（按下会亮一下），
+      // 但 click 被完全吞掉 —— 于是"点了有反馈、但什么都没发生"。这不是按钮坏了，是它在值守中
+      // 本来就不该按。把字改掉，让"不能按"这件事在按下之前就说清楚，别再让人以为点得动。
+      el("run").textContent = s.active ? "已在值守" : "开始值守";
       el("stop").disabled = !s.active;
       // 逃生按钮跟着同一份状态走，免得出现"主按钮灰着、小按钮还能再按一次"
       el("run2").disabled = s.active;
@@ -401,7 +401,16 @@ export function installRestPanel(keeper, dock, options = {}) {
     // 不依赖任何界面是否打开：getState 在任何屏幕上都能读。
     isAvailable: () => true,
     // 值守中必须报告 busy —— 应用更新会 reload 页面，那一夜就断了。
-    isBusy: () => keeper.active,
+    // 只在一个动作真正在途时才拦住热更新，而不是"整轮值守期间"。
+    //
+    // 原来的写法是 `() => keeper.active`，后果 2026-12-04 早上暴露得很彻底：游戏 OTA 到 1.18.95.3，
+    // 载荷的 game 门牌还是 1.18.95.2，加载器按规则拒绝采纳新载荷；而它每次想检查更新时，守卫都在
+    // "值守中" → 检查被无限推迟 → 状态页一直显示"已是最新"，我发了一整天版本一版都没进去。
+    //
+    // 语义上也不对：值守 8 小时里有 99.9% 的时间在等待，重载页面并不会打断任何一次服务调用，
+    // 载入后从 getState 重新读一次就能接上（RUN_KEY 也还在）。真正不能被重载切开的只有
+    // claim/start/skip 那一瞬间，那时 inFlight 才有值。
+    isBusy: () => Boolean(keeper.inFlight),
     refresh: () => render(),
   });
 
@@ -415,7 +424,7 @@ export function installRestPanel(keeper, dock, options = {}) {
     if (dock.isOpen()) render();
   }, 1000);
 
-  // 统一把 <button> 的 onclick 转成 pointerdown + click 双绑（原因见上面 onTap 的注释）。
+  // 统一把 <button> 的 onclick 转成 addEventListener("click")（原因见上面 onTap 的注释）。
   // 放在最后做，是因为前面各处的赋值顺序不该为了这个改动被重排。
   for (const btn of content.querySelectorAll("button")) {
     const handler = btn.onclick;
@@ -423,7 +432,7 @@ export function installRestPanel(keeper, dock, options = {}) {
     btn.onclick = null;
     onTap(btn, handler);
   }
-  // 日志行那两个逃生按钮不在上面的转换里（它们没有 onclick 可转），单独绑。
+  // 日志行那两个小按钮不在上面的转换里（它们没有 onclick 可转），单独绑。
   onTap(el("run2"), doStart);
   onTap(el("stop2"), doStop);
 
