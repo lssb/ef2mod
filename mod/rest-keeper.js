@@ -461,6 +461,11 @@ export class RestKeeper {
         return { action: "wait", delayMs: 60000, reason: "读不到状态" };
       }
       this.state = state;
+      // 读成功就把上一次读失败清掉。否则面板会一直挂着「读取状态失败：NO_SESSION」，
+      // 而下面的记录/轮次其实已经在刷新 —— 2026-12-04 22:12 就是这么误报的：
+      // 页面重载后 getState 前 60s 拿不到会话，之后接上了，错误行却再没人清。
+      if (this.failures) this.failures = 0;
+      if (this.lastError) this.lastError = "";
       this.report(this.status());
 
       const now = this.now();
