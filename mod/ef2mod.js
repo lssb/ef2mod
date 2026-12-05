@@ -3,15 +3,15 @@
 // install() is called once the game's own module has finished evaluating. Each tool is installed
 // independently: a tool whose symbols went missing in a game update throws here and is skipped,
 // while the others (and the game) keep running.
-import { createDock } from "./ui-shell.js?v=202612051716";
-import { installStatusPanel } from "./status-panel.js?v=202612051716";
-import { bootRecruit } from "./boot-recruit.js?v=202612051716";
-import { bootShop } from "./boot-shop.js?v=202612051716";
-import { bootRest } from "./boot-rest.js?v=202612051716";
-import { bootSpirit } from "./spirit-batch.js?v=202612051716";
-import { bootLegion } from "./legion-batch.js?v=202612051716";
-import { bootBattleSpeed } from "./battle-speed.js?v=202612051716";
-import { bootLegionRun } from "./legion-run.js?v=202612051716";
+import { createDock } from "./ui-shell.js?v=202612051721";
+import { installStatusPanel } from "./status-panel.js?v=202612051721";
+import { bootRecruit } from "./boot-recruit.js?v=202612051721";
+import { bootShop } from "./boot-shop.js?v=202612051721";
+import { bootRest } from "./boot-rest.js?v=202612051721";
+import { bootSpirit } from "./spirit-batch.js?v=202612051721";
+import { bootLegion } from "./legion-batch.js?v=202612051721";
+import { bootBattleSpeed } from "./battle-speed.js?v=202612051721";
+import { bootLegionRun } from "./legion-run.js?v=202612051721";
 
 const TOOLS = [
   ["recruit", bootRecruit],
