@@ -92,6 +92,7 @@ export function createDock() {
   }
 
   const tools = [];
+  const nativeActivities = [];
   const buttons = new Map();
   let current = null;
   let open = false;
@@ -115,7 +116,7 @@ export function createDock() {
   };
 
   const paintToggle = () => {
-    const busy = tools.find(tool => tool.isBusy && tool.isBusy());
+    const busy = tools.find(tool => tool.isBusy?.()) ?? nativeActivities.find(tool => tool.isBusy());
     toggle.textContent = busy ? "▶" : "⚙";
     toggle.style.color = busy ? "#d7ffc4" : STYLE.text;
     toggle.style.borderColor = busy ? "#8fbf6a" : STYLE.edge;
@@ -267,6 +268,10 @@ export function createDock() {
       }
     },
 
+    registerActivity(label, isBusy) {
+      nativeActivities.push({ label, isBusy });
+    },
+
     // Opens straight onto a tool — used by a panel that wants to announce itself on entry.
     focus(id) {
       if (!open) setOpen(true);
@@ -280,7 +285,7 @@ export function createDock() {
     // reloads the page and a reload between two purchases of a 20-round run destroys the run — the
     // panel is gone, the account is somewhere in the middle, and nothing recorded where.
     isBusy() {
-      return tools.some(tool => {
+      return [...tools, ...nativeActivities].some(tool => {
         try {
           return !!(tool.isBusy && tool.isBusy());
         } catch (_) {
