@@ -1,4 +1,4 @@
-import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612051651";
+import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612051657";
 
 const ACTIONS = {
   corps: ["upgrade"],

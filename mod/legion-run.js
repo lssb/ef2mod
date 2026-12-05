@@ -9,7 +9,8 @@ function troopCount(corp) {
 }
 
 export function chooseLegionCard({ cards, corps, corpsOrder, wave, totalWaves }) {
-  if (cards?.length !== 3 || !corps?.length) return -1;
+  if (cards?.length !== 3) return -1;
+  corps = corps ?? [];
 
   const deployed = new Set(corpsOrder?.length ? corpsOrder : corps.map((_, index) => index));
   const lastWaves = totalWaves > 0 && wave / totalWaves >= 0.65;
@@ -19,8 +20,10 @@ export function chooseLegionCard({ cards, corps, corpsOrder, wave, totalWaves })
 
   let best = -1;
   let bestScore = -Infinity;
+  const offered = [];
   for (const [index, card] of cards.entries()) {
     if (!card) continue;
+    offered.push(index);
     const target = corps[card.corp];
     const troops = troopCount(target);
     const fielded = deployed.has(card.corp) && !!target;
@@ -78,7 +81,7 @@ export function chooseLegionCard({ cards, corps, corpsOrder, wave, totalWaves })
         score = fielded && partner ? (card.tacticMaxPercent ?? 0) * 0.75 : 0;
         break;
       default:
-        return -1;
+        continue;
     }
 
     const rarity = card.rarity === "epic" ? 0.2 : card.rarity === "rare" ? 0.1 : 0;
@@ -87,7 +90,8 @@ export function chooseLegionCard({ cards, corps, corpsOrder, wave, totalWaves })
       bestScore = score + rarity;
     }
   }
-  return best;
+  if (best >= 0) return best;
+  return offered[Math.floor(Math.random() * offered.length)] ?? -1;
 }
 
 export async function bootLegionRun(_scope, dock) {
@@ -166,7 +170,7 @@ export function installLegionRun({ aE: Layer, a3: Store, c: addButton, C: Toast 
       }
       const index = chooseLegionCard(view.input);
       if (index < 0) {
-        stop("这组卡牌需要手动选择，Auto 已停止");
+        stop("卡组数据不完整，Auto 已停止");
         return;
       }
       state.attempted = true;
