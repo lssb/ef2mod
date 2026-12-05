@@ -20,9 +20,9 @@
 // 让游戏自己的界面跟着走。
 export async function bootRest(scope, dock) {
   return Promise.all([
-    import("./rest-panel.js?v=202612042241"),
-    import("./rest-keeper.js?v=202612042241"),
-    import("./rest-log.js?v=202612042241"),
+    import("./rest-panel.js?v=202612051123"),
+    import("./rest-keeper.js?v=202612051123"),
+    import("./rest-log.js?v=202612051123"),
   ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }]) => {
       // 日志是这个模块唯一能"走出去"的东西：设备上没有 console（retail WebView），
       // 只能写 localStorage，再用电脑上的 adb 读回来（tools/watch.mjs）。
@@ -35,14 +35,11 @@ export async function bootRest(scope, dock) {
       const logger = createLogger({ store: storage });
       // 载荷自报版本：这是判断"设备到底加载了哪一版"的唯一可靠依据。
       // leveldb 里的版本串会被 snappy 块压缩打断，grep 得到的是旧版，别拿它当证据。
-      logger.push("info", "boot", `页面载入 · ${location.pathname || "/"} · build 202612042241`, { boot: 1 });
+      logger.push("info", "boot", `页面载入 · ${location.pathname || "/"} · build 202612051123`, { boot: 1 });
       const soulRest = () => scope.services.getInstance().soulRest;
 
       // 日期字段（soulRestStartAt 等）在服务端是 ISO 字符串，必须走 new Date 而不是 Number ——
       // 这条规则写在 rest-keeper.mjs 的 toState 里，单测覆盖得到。这里不要再抄一份。
-
-      // 最后一次读到的原始 user，只给"探测"用。决策永远走 toState 的结果。
-      let lastUser = null;
 
       const read = async () => {
         const reply = await soulRest().getState();
@@ -51,43 +48,11 @@ export async function bootRest(scope, dock) {
         }
         const user = pickUser(reply);
         if (!user) throw new Error("getState 回复里没有 user");
-        lastUser = user;
         // 让游戏自己的界面/红点跟上；失败无妨，决策不依赖它。
         try {
           scope.user.setUserData(user);
         } catch (_) {}
         return toState(user);
-      };
-
-      // 只读探测：跑一次 getState，把原始字段的类型和值原样报给面板。
-      // 不做任何动作、不花钻石 —— 首夜之前用它确认字段名和类型，而不是靠推理。
-      const probe = async () => {
-        const reply = await soulRest().getState();
-        const user = pickUser(reply) || lastUser;
-        if (!user) {
-          return {
-            ok: false,
-            error: (reply && (reply.error || reply.message)) || "回复里没有 user",
-            topKeys: reply ? Object.keys(reply) : [],
-          };
-        }
-        const wanted = [
-          "soulRestStartAt",
-          "soulRestEndAt",
-          "soulRestNextStartAt",
-          "soulRestSkipCount",
-          "bestMedalPerMin",
-          "gem",
-        ];
-        const raw = {};
-        for (const key of wanted) {
-          const value = user[key];
-          raw[key] = {
-            type: value === null ? "null" : typeof value,
-            value: typeof value === "string" ? value : value,
-          };
-        }
-        return { ok: true, raw, parsed: toState(user), hasBody: !!(reply && reply.body) };
       };
 
       // ---- 复活加倍：读写游戏自己的 autoSetting ----------------------------------------
@@ -125,39 +90,46 @@ export async function bootRest(scope, dock) {
         skip: () => soulRest().skipCooldown(),
       }, { log: logger });
 
-      // ---- 重载后自动接上 ------------------------------------------------------------
-      // 这是整夜值守最容易被忽略的一种死法：游戏自己重载页面（OTA 更新、WebView 被杀、
-      // 系统回收内存）之后，模块重新实例化，keeper 是空闲的 —— 日志里只剩一条 boot，
-      // 看上去什么都没坏，实际上后面 4 小时一段都不会再开。
-      // 所以把"值守意图"落盘，载入时如果窗口还没过就接上；手动停止会把它清掉，不会自己复活。
+      const CTL = /*@ctl@*/ {"auto":false,"hours":8,"bonus":true,"allowSkip":true,"gemBudget":null,"stop":false};
       const RUN_KEY = "ef2rest.run";
-      // 开关单独存一份，不跟"这一轮值守"绑在一起 —— 理由见 rest-panel.mjs 里 readState 的注释：
-      // 一轮结束、或只是调好还没点开始，重载之后 RUN_KEY 不恢复，开关就会被打回默认值。
       const OPTS_KEY = "ef2rest.opts";
-      let panel = null;
-      const saveOpts = () => {
-        if (!storage || !panel || typeof panel.readState !== "function") return;
-        try {
-          storage.setItem(OPTS_KEY, JSON.stringify(panel.readState()));
-        } catch (_) {}
+      const AUTO_KEY = "ef2rest.auto";
+      const load = key => {
+        try { return JSON.parse(storage?.getItem(key) ?? "null"); }
+        catch (_) { return null; }
       };
-      const saveRun = () => {
-        if (!storage || !keeper) return;
-        try {
-          const s = keeper.status();
-          storage.setItem(
-            RUN_KEY,
-            JSON.stringify({
-              active: s.active === true,
-              until: Number(s.until) || 0,
-              bonus: s.bonus === true,
-              allowSkip: s.allowSkip === true,
-              gemBudget: Number.isFinite(s.gemBudget) ? s.gemBudget : null,
-            }),
-          );
-        } catch (_) {}
+      const save = (key, value) => {
+        try { storage?.setItem(key, JSON.stringify(value)); } catch (_) {}
       };
 
+      // Snapshot the previous run before mounting the panel or persisting any settings.
+      const saved = load(RUN_KEY);
+      const savedOptions = load(OPTS_KEY);
+      const savedAuto = load(AUTO_KEY);
+      const auto = typeof savedAuto === "boolean" ? savedAuto : CTL.auto === true;
+      const saveOpts = () => {
+        if (panel) save(OPTS_KEY, panel.readState());
+      };
+      const panel = installRestPanel(keeper, dock, {
+        reviveSettings,
+        setReviveBonus,
+        auto,
+        setAuto: enabled => { save(AUTO_KEY, enabled); saveOpts(); },
+        saveOptions: saveOpts,
+      });
+      const initialOptions = auto && savedAuto === null ? CTL : savedOptions ?? CTL;
+      panel.applyState(initialOptions);
+
+      const saveRun = () => {
+        const s = keeper.status();
+        save(RUN_KEY, {
+          active: s.active === true,
+          until: Number(s.until) || 0,
+          bonus: s.bonus === true,
+          allowSkip: s.allowSkip === true,
+          gemBudget: Number.isFinite(s.gemBudget) ? s.gemBudget : null,
+        });
+      };
       const rawStart = keeper.start.bind(keeper);
       keeper.start = opts => {
         const ok = rawStart(opts);
@@ -180,129 +152,31 @@ export async function bootRest(scope, dock) {
         return out;
       };
 
-      panel = installRestPanel(keeper, dock, {
-        reviveSettings,
-        setReviveBonus,
-        probe,
-      });
-
-      // 先把开关摆回上次的样子，再决定要不要接上值守。顺序不能反：接上值守走的是 rawStart，
-      // 它用 RUN_KEY 里的参数覆盖 keeper，而面板此刻还停在 HTML 默认值上 ——
-      // 之后面板里任何一次拨动（哪怕只是改小时数）都会把 keeper 拽回默认，恢复等于白做。
-      try {
-        const savedOpts = JSON.parse((storage && storage.getItem(OPTS_KEY)) || "null");
-        if (savedOpts && panel && typeof panel.applyState === "function") {
-          panel.applyState(savedOpts);
-          logger.push("info", "opts", `已恢复开关 → ${keeper.describeSpending()}`);
-        }
-      } catch (_) {}
-
-      try {
-        const saved = JSON.parse((storage && storage.getItem(RUN_KEY)) || "null");
-        const left = saved && saved.active === true ? Number(saved.until) - Date.now() : 0;
-        if (saved && saved.active === true) {
-          if (left > 20 * 60000) {
-            rawStart({
-              hours: left / 3600000,
-              allowSkip: saved.allowSkip !== false,
-              bonus: saved.bonus !== false,
-              gemBudget: saved.gemBudget == null ? Infinity : Number(saved.gemBudget),
-            });
-            // 用 ok 不用 warn：这是"修好了"，不是"出事了"。用 warn 会让 PC 端的巡检
-            // 把它当成故障报出来（watch.mjs 把 90 分钟内的 warn 都浮到结论里）。
-            logger.push("ok", "resume", `页面重载，已接上值守 · 剩 ${(left / 3600000).toFixed(2)}h`, { boot: 1 });
-            // start() 只摆状态，真正跑循环的是 run()。这里漏过一次：重载后日志写着"已接上值守"，
-            // 实际没有任何循环在推进，整夜空转 —— 比不接上更坏，因为它看起来是好的。
-            Promise.resolve()
-              .then(() => keeper.run())
-              .catch(error => logger.push("err", "resume", (error && error.message) || String(error)));
-          } else {
-            logger.push("info", "resume", "上次值守已过期，不接上");
-          }
-        }
-      } catch (_) {}
-
-      // ---- 外部控制：ctl.json ---------------------------------------------------------
-      // 为什么需要这条：面板上「开始值守」「停止」「探测」这一横排在 adb 注入和手指触摸下
-      // 都出现过"有 hover、无动作"，而这个模块的用途恰恰是人睡了以后自己跑。启动能力不能
-      // 绑在一个点得动点不动全看运气的按钮上。
-      //
-      // 做法是把控制参数编进载荷本身（build 时从仓库根的 rest-ctl.json 内联进来）。
-      // 改 control = 改 json + 重新发布 + 重开页面，全程不需要碰屏幕。
-      //   auto:false      不自动开始（只在页面载入时判一次）
-      //   stop:true       主动停掉正在跑的一轮（下一版发布后重开页面即生效）
-      //   hours/bonus/allowSkip/gemBudget  同面板那四个开关，会把面板一起摆正
-      const CTL = /*@ctl@*/ {"auto":false,"hours":8,"bonus":true,"allowSkip":true,"gemBudget":null,"stop":false,"diagnose":false};
-      const applyCtl = () => {
-        const ctl = {
-          auto: CTL.auto === true,
-          stop: CTL.stop === true,
-          hours: Math.max(0.5, Number(CTL.hours) || 8),
-          bonus: CTL.bonus !== false,
-          allowSkip: CTL.allowSkip !== false,
-          gemBudget:
-            CTL.gemBudget == null || CTL.gemBudget === ""
-              ? Infinity
-              : Math.max(0, Number(CTL.gemBudget) || 0),
-        };
-        try {
-          if (panel && typeof panel.applyState === "function") {
-            panel.applyState({
-              hours: ctl.hours,
-              bonus: ctl.bonus,
-              allowSkip: ctl.allowSkip,
-              gemBudget: Number.isFinite(ctl.gemBudget) ? ctl.gemBudget : null,
-            });
-          }
-        } catch (_) {}
-
-        const label = `auto=${ctl.auto ? 1 : 0} ${ctl.hours}h ${ctl.bonus ? "+加倍" : "不加倍"} ${ctl.allowSkip ? "+跳冷却" : "不跳冷却"} 预算=${Number.isFinite(ctl.gemBudget) ? ctl.gemBudget : "不限"}`;
-
-        if (ctl.stop) {
-          logger.push("info", "ctl", `外部配置要求停止 · ${label}`);
-          if (keeper.active) keeper.stop("外部配置要求停止");
-          return;
-        }
-        if (!ctl.auto) {
-          logger.push("info", "ctl", `外部配置：不自动开始 · ${label}`);
-          return;
-        }
-        if (keeper.active) {
-          // 已在跑：只同步开关，不重启这一轮（重开会把已经攒的计时丢掉）。
-          keeper.setOptions({ bonus: ctl.bonus, allowSkip: ctl.allowSkip, gemBudget: ctl.gemBudget });
-          logger.push("info", "ctl", `外部配置：已在值守，仅同步开关 · ${label}`);
-          return;
-        }
-        rawStart({
-          hours: ctl.hours,
-          allowSkip: ctl.allowSkip,
-          bonus: ctl.bonus,
-          gemBudget: ctl.gemBudget,
+      if (CTL.stop === true) {
+        keeper.stop("外部配置要求停止");
+        logger.push("info", "ctl", "外部配置要求停止");
+        return;
+      }
+      const run = (state, hours, tag, message) => {
+        keeper.start({
+          hours,
+          allowSkip: state.allowSkip !== false,
+          bonus: state.bonus !== false,
+          gemBudget: state.gemBudget == null ? Infinity : Number(state.gemBudget),
         });
-        logger.push("ok", "ctl", `外部配置：自动开始值守 · ${label}`, { boot: 1 });
+        logger.push("ok", tag, message, { boot: 1 });
         Promise.resolve()
           .then(() => keeper.run())
-          .catch(error => logger.push("err", "ctl", (error && error.message) || String(error)));
+          .catch(error => logger.push("err", tag, (error && error.message) || String(error)));
       };
-      applyCtl();
-
-      // 诊断模式：自己把面板打开、量一遍、写日志、再关掉 —— 不需要任何人碰屏幕。
-      // 只在 CTL.diagnose 为真时跑一次，因为面板一闪而过对玩家是打扰。
-      if (CTL.diagnose === true) {
-        try {
-          dock.focus("rest");
-          setTimeout(() => {
-            try {
-              const rows =
-                panel && typeof panel.diagnose === "function" ? panel.diagnose() : ["diag unavailable"];
-              for (const row of rows) logger.push("info", "diag", row);
-            } catch (error) {
-              logger.push("err", "diag", (error && error.message) || String(error));
-            }
-          }, 1800);
-        } catch (error) {
-          logger.push("err", "diag", (error && error.message) || String(error));
-        }
+      const left = saved?.active === true ? Number(saved.until) - Date.now() : 0;
+      if (left > 20 * 60000) {
+        const state = { ...panel.readState(), ...saved };
+        panel.applyState(state);
+        run(state, left / 3600000, "resume", `页面重载，已接上值守 · 剩 ${(left / 3600000).toFixed(2)}h`);
+      } else if (auto) {
+        const state = panel.readState();
+        run(state, state.hours, "ctl", "游戏载入，自动开始值守");
       }
     },
   );

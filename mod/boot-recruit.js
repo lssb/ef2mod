@@ -9,7 +9,7 @@
 // purchase (that path costs 10000 gems per hero, measured against the live server).
 // The dock is a singleton: whichever bootstrap loads first builds it, the other one joins.
 export async function bootRecruit(scope, dock) {
-  return import("./recruit-100.js?v=202612042241").then(({ installRecruit100 }) => {
+  return import("./recruit-100.js?v=202612051123").then(({ installRecruit100 }) => {
     installRecruit100({
     // Two levels on purpose. `available` decides whether the dock shows the tab, and it stays
     // permissive: the panel only reads data that exists everywhere, and a tab that can never be
@@ -50,6 +50,62 @@ export async function bootRecruit(scope, dock) {
       } catch (_) {
         return false;
       }
+    },
+    isPending: () => scope.hireMenu.instance?.requestPending === true,
+    mountBatchButton(onPress) {
+      const Menu = scope.hireMenu;
+      const updateLayout = Menu?.prototype.updateLayout;
+      if (typeof updateLayout !== "function") throw new Error("找不到招募菜单布局");
+      const buttons = new WeakMap();
+      const layoutButton = menu => {
+        let button = buttons.get(menu);
+        const refresh = menu.btnRefresh;
+        if (!button) {
+          button = new refresh.constructor("批量招募", 86, 14);
+          button.lbl.textSize = 17;
+          button.width = 86;
+          button.on("pointertap", () => {
+            if (button.activated && !menu.requestPending) onPress();
+          });
+          menu.addChild(button);
+          buttons.set(menu, button);
+        }
+        const leftOfControls = Math.min(
+          refresh.x, menu.lblTime.x, menu.lblCost.x,
+          ...[menu.btnResetEvent, menu.btnMassiveBuy].filter(item => item.visible).map(item => item.x),
+        ) - 6;
+        const title = menu.lblTitle;
+        const x = leftOfControls - 86;
+        const inline = x >= title.x + title.width + 6;
+        button.x = inline ? x : title.x;
+        button.y = inline ? refresh.y : title.y + title.height + 2;
+        button.height = inline ? refresh.height : 27;
+        button.visible = button.x + button.width <= leftOfControls && button.y + button.height <= menu.height;
+      };
+      if (Menu.instance) layoutButton(Menu.instance);
+      Menu.prototype.updateLayout = function (...args) {
+        const result = updateLayout.apply(this, args);
+        try {
+          layoutButton(this);
+        } catch (error) {
+          Menu.prototype.updateLayout = updateLayout;
+          console.warn("[recruit] 原生批量招募按钮未加载", error);
+        }
+        return result;
+      };
+      return running => {
+        const button = buttons.get(Menu.instance);
+        if (!button) return;
+        button.activated = !running;
+        const label = running ? "招募中" : "批量招募";
+        if (button.text !== label) {
+          button.text = label;
+          button.width = 86;
+        }
+      };
+    },
+    showBatchResult(message) {
+      scope.mineKit?.().message(message);
     },
     state() {
       // Owned heroes live in ownedUnitList, aggregated per hero kind with a `count`; `list` is the
