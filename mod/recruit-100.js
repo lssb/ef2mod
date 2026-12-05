@@ -8,8 +8,8 @@
 // so unlocking it buys one hero for 10000 gems. Measured against the live server, not guessed.
 //
 // The frame (corner toggle, tabs, folding) lives in ui-shell.mjs; this file only owns the contents.
-import { RecruitAutomation } from "./recruit-automation.js?v=202612051123";
-import { openToolScreen } from "./ui-shell.js?v=202612051123";
+import { RecruitAutomation } from "./recruit-automation.js?v=202612051145";
+import { openToolScreen } from "./ui-shell.js?v=202612051145";
 
 const ROUNDS_KEY = "ef2recruit.rounds";
 const DEFAULT_ROUNDS = 100;
@@ -67,17 +67,18 @@ export function installRecruit100(adapter, dock) {
   };
 
   const report = status => {
-    el("status").textContent =
+    const stopping = status.running && automation.stopRequested;
+    el("status").textContent = stopping ? "正在停止，等待当前请求同步" :
       `${status.message} · 英雄 ${status.obtained ?? 0} · ${status.completed} 轮 · 请求 ${status.requests ?? 0}` +
       (status.healed ? ` · 自愈 ${status.healed}` : "") +
       ` · 钻石 ${status.gemSpent} · 勋章 ${status.medalSpent}`;
     el("c").disabled = status.running;
-    el("stop").disabled = !status.running;
+    el("stop").disabled = !status.running || stopping;
     // Leaving the screen stops the run (see the watch below), so the button must not offer that
     // mid-run.
     el("open").disabled = status.running;
     for (const field of content.querySelectorAll("input")) field.disabled = status.running;
-    updateNative?.(status.running);
+    updateNative?.(status.running, stopping);
   };
 
   const onEvent = event => {
@@ -117,10 +118,12 @@ export function installRecruit100(adapter, dock) {
     }
   };
   el("c").onclick = () => start();
-  el("stop").onclick = () => {
+  const stop = () => {
+    if (!automation.running || automation.stopRequested) return;
     automation.stop();
-    el("status").textContent = "正在停止，等待当前请求同步";
+    report(automation.status());
   };
+  el("stop").onclick = stop;
 
   // The walk menu → 英雄 → 招募 is the one part of this tool that still needs the player. Handing it
   // to the game's navigation also means the panel is usable from a cold start, where the recruit
@@ -152,7 +155,7 @@ export function installRecruit100(adapter, dock) {
   });
 
   try {
-    updateNative = adapter.mountBatchButton?.(() => start(true));
+    updateNative = adapter.mountBatchButton?.(() => automation.running ? stop() : start(true));
   } catch (error) {
     el("status").textContent = "原生批量招募按钮未加载：" + ((error && error.message) || error);
   }

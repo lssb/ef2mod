@@ -9,7 +9,9 @@
 // purchase (that path costs 10000 gems per hero, measured against the live server).
 // The dock is a singleton: whichever bootstrap loads first builds it, the other one joins.
 export async function bootRecruit(scope, dock) {
-  return import("./recruit-100.js?v=202612051123").then(({ installRecruit100 }) => {
+  return import("./recruit-100.js?v=202612051145").then(({ installRecruit100 }) => {
+    const batchButtons = new WeakMap();
+    let releaseInput;
     installRecruit100({
     // Two levels on purpose. `available` decides whether the dock shows the tab, and it stays
     // permissive: the panel only reads data that exists everywhere, and a tab that can never be
@@ -56,19 +58,19 @@ export async function bootRecruit(scope, dock) {
       const Menu = scope.hireMenu;
       const updateLayout = Menu?.prototype.updateLayout;
       if (typeof updateLayout !== "function") throw new Error("找不到招募菜单布局");
-      const buttons = new WeakMap();
+      let running = false;
       const layoutButton = menu => {
-        let button = buttons.get(menu);
+        let button = batchButtons.get(menu);
         const refresh = menu.btnRefresh;
         if (!button) {
           button = new refresh.constructor("批量招募", 86, 14);
           button.lbl.textSize = 17;
           button.width = 86;
           button.on("pointertap", () => {
-            if (button.activated && !menu.requestPending) onPress();
+            if (running || !menu.requestPending) onPress();
           });
           menu.addChild(button);
-          buttons.set(menu, button);
+          batchButtons.set(menu, button);
         }
         const leftOfControls = Math.min(
           refresh.x, menu.lblTime.x, menu.lblCost.x,
@@ -93,11 +95,11 @@ export async function bootRecruit(scope, dock) {
         }
         return result;
       };
-      return running => {
-        const button = buttons.get(Menu.instance);
+      return (active, stopping) => {
+        running = active;
+        const button = batchButtons.get(Menu.instance);
         if (!button) return;
-        button.activated = !running;
-        const label = running ? "招募中" : "批量招募";
+        const label = stopping ? "停止中" : active ? "停止" : "批量招募";
         if (button.text !== label) {
           button.text = label;
           button.width = 86;
@@ -168,16 +170,40 @@ export async function bootRecruit(scope, dock) {
       scope.hire.getInstance().setData();
     },
     lock(locked) {
-      let shield = document.getElementById("recruit-100-shield");
-      if (locked) {
-        if (shield) return;
-        shield = document.createElement("div");
-        shield.id = "recruit-100-shield";
-        shield.style.cssText = "position:fixed;inset:0;z-index:99999;background:transparent;touch-action:none";
-        document.body.append(shield);
-      } else if (shield) {
-        shield.remove();
+      if (!locked) {
+        releaseInput?.();
+        releaseInput = undefined;
+        return;
       }
+      const button = batchButtons.get(scope.hireMenu.instance);
+      const Container = typeof scope.mineKit === "function" ? scope.mineKit().Container : null;
+      if (button?.visible && button.parent && button.hitArea && Container) {
+        let stage = button.parent;
+        while (stage.parent) stage = stage.parent;
+        const shield = new Container();
+        shield.eventMode = "static";
+        shield.zIndex = Number.MAX_SAFE_INTEGER;
+        // Use Pixi coordinates so the exception follows the button through resizing and layout.
+        shield.hitArea = {
+          contains(x, y) {
+            if (!button.visible || !button.parent) return true;
+            const point = button.toLocal({ x, y }, shield);
+            return !button.hitArea.contains(point.x, point.y);
+          },
+        };
+        for (const event of ["pointerdown", "pointerup", "pointertap", "pointermove", "wheel"]) {
+          shield.on(event, input => input.stopPropagation());
+        }
+        stage.addChild(shield);
+        releaseInput = () => shield.removeFromParent();
+        return;
+      }
+      // Older clients without the native button can still stop from the dock.
+      const shield = document.createElement("div");
+      shield.id = "recruit-100-shield";
+      shield.style.cssText = "position:fixed;inset:0;z-index:99999;background:transparent;touch-action:none";
+      document.body.append(shield);
+      releaseInput = () => shield.remove();
     },
     }, dock);
   });

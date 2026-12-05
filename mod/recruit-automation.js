@@ -2,13 +2,11 @@
 // request leaves only after the previous response has arrived, been accepted (success + body) and
 // its effect has been read back from the client model. A request that never answers stops the run
 // and puts the automation on cooldown, so a hung socket can never turn into a second send.
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
 // `Unexpected token '<', "<!DOCTYPE "... is not valid JSON` is the gateway answering with HTML, not
 // the shop refusing the purchase — see api-guard.mjs for why that distinction matters here.
 // Re-exported because this module was its first home.
-import { isAmbiguousReply } from "./api-guard.js?v=202612051123";
-export { AMBIGUOUS_REPLY, isAmbiguousReply } from "./api-guard.js?v=202612051123";
+import { isAmbiguousReply } from "./api-guard.js?v=202612051145";
+export { AMBIGUOUS_REPLY, isAmbiguousReply } from "./api-guard.js?v=202612051145";
 
 export class RecruitAutomation {
   constructor(adapter, report = () => {}, onEvent = () => {}) {
@@ -17,6 +15,7 @@ export class RecruitAutomation {
     this.onEvent = onEvent;
     this.running = false;
     this.stopRequested = false;
+    this.wakePause = null;
     this.inFlight = false;
     this.inFlightLabel = "";
     this.requests = 0;
@@ -28,6 +27,7 @@ export class RecruitAutomation {
 
   stop() {
     this.stopRequested = true;
+    this.wakePause?.();
   }
 
   emit(event) {
@@ -67,6 +67,7 @@ export class RecruitAutomation {
     this.medalOnly = medalOnly;
     this.healed = 0;
     let message = "已完成";
+    let initialHeroes = null;
 
     const check = () => {
       if (this.stopRequested) throw new Error("已停止，当前请求的结果已同步");
@@ -75,6 +76,18 @@ export class RecruitAutomation {
       if (!(this.adapter.onScreen ? this.adapter.onScreen() : this.adapter.available())) {
         throw new Error("离开招募界面，已停止");
       }
+    };
+    const pause = ms => {
+      if (this.stopRequested || ms <= 0) return;
+      return new Promise(resolve => {
+        const wake = () => {
+          clearTimeout(timer);
+          this.wakePause = null;
+          resolve();
+        };
+        const timer = setTimeout(wake, ms);
+        this.wakePause = wake;
+      });
     };
 
     // The only place a request is issued from. Refuses to overlap, refuses to exceed the cap,
@@ -123,7 +136,7 @@ export class RecruitAutomation {
       for (let attempt = 0; attempt < retryDelays.length; attempt++) {
         const wait = retryDelays[attempt] ?? 3200;
         this.emit({ type: "reconcile", label, attempt: attempt + 1, wait });
-        if (wait > 0) await sleep(wait);
+        await pause(wait);
         check();
         try {
           const response = await send(`${label}·对账`, () => this.adapter.reload());
@@ -156,10 +169,10 @@ export class RecruitAutomation {
         if (![resources.gem, resources.medal].every(value => Number.isFinite(value) && value >= 0)) {
           throw new Error("资源状态异常，已停止");
         }
-        if (resources.gem < gems || resources.medal < medals) throw new Error("资源不足，已停止");
-        if (this.gemSpent + gems > gemBudget || this.medalSpent + medals > medalBudget) {
-          throw new Error("达到资源预算，已停止");
-        }
+        if (resources.gem < gems) throw new Error(`钻石不足，已停止（需要 ${gems}，剩余 ${resources.gem}）`);
+        if (resources.medal < medals) throw new Error(`勋章不足，已停止（需要 ${medals}，剩余 ${resources.medal}）`);
+        if (this.gemSpent + gems > gemBudget) throw new Error("达到钻石预算，已停止");
+        if (this.medalSpent + medals > medalBudget) throw new Error("达到勋章预算，已停止");
 
         try {
           const response = await send(attempt ? `${label}·重试${attempt}` : label, operation);
@@ -172,7 +185,7 @@ export class RecruitAutomation {
           }
           settle();
           // Confirmed and applied; only now does the next request become possible.
-          await sleep(gap);
+          await pause(gap);
           return;
         } catch (error) {
           // Anything the client could read (a refusal, a price that did not apply) is a definitive
@@ -192,7 +205,7 @@ export class RecruitAutomation {
             this.healed++;
             this.emit({ type: "healed", label });
             settle();
-            await sleep(gap);
+            await pause(gap);
             return;
           }
           // verdict === "intact": the offer is still on the shelf, so nothing happened and the only
@@ -211,11 +224,16 @@ export class RecruitAutomation {
         return null;
       }
     };
+    const updateObtained = () => {
+      if (initialHeroes === null) return;
+      const current = heroCount();
+      if (current !== null) this.obtained = Math.max(0, current - initialHeroes);
+    };
 
     try {
       check();
       this.adapter.lock(true);
-      const start = heroCount();
+      initialHeroes = heroCount();
       let idleRounds = 0;
       this.report(this.status("进行中"));
       for (let round = 0; round < rounds; round++) {
@@ -251,11 +269,9 @@ export class RecruitAutomation {
         const leftover = this.adapter.offers().filter(offer => !medalOnly || offer.payType === "medal");
         if (leftover.length) throw new Error("存在未处理商品，已停止");
         this.completed++;
-        if (start !== null) {
-          const now = heroCount();
-          if (now !== null) this.obtained = Math.max(0, now - start);
-        }
+        updateObtained();
         this.report(this.status("进行中"));
+        check();
         // A round that bought nothing also spent nothing; looping forever on that only hammers the
         // server, so five in a row ends the run.
         idleRounds = this.gemSpent + this.medalSpent === spentBefore ? idleRounds + 1 : 0;
@@ -264,6 +280,7 @@ export class RecruitAutomation {
     } catch (error) {
       message = error.message || "发生错误，已停止";
     } finally {
+      updateObtained();
       this.running = false;
       this.adapter.lock(false);
       this.report(this.status(message));

@@ -29,7 +29,7 @@
 // Mail is NOT handled here — see mail-bootstrap.txt. A purchase that lands in the mailbox is a
 // separate concern with its own retry rules (payment mails are excluded from receiveAll).
 export async function bootShop(scope, dock) {
-  return Promise.all([import("./shop-panel.js?v=202612051123"), import("./shop-automation.js?v=202612051123")]).then(
+  return Promise.all([import("./shop-panel.js?v=202612051145"), import("./shop-automation.js?v=202612051145")]).then(
     ([{ installShopPanel }, { isShopTarget }]) => {
       const productsOf = () => scope.shopData.getInstance().allProducts || [];
       let availList = null;

@@ -1,25 +1,25 @@
 {
-  "version": "202612051123",
-  "builtAt": "2026-12-05T03:23:11.113Z",
+  "version": "202612051145",
+  "builtAt": "2026-12-05T03:45:59.574Z",
   "entry": "ef2mod.js",
   "game": "1.19.5",
-  "sha": "456847e25927",
+  "sha": "3932388e388a",
   "bases": [
-    "https://cdn.jsdelivr.net/gh/lssb/ef2mod@v202612051123/mod/"
+    "https://cdn.jsdelivr.net/gh/lssb/ef2mod@v202612051145/mod/"
   ],
   "files": {
     "api-guard.js": "acb41c70:1515",
-    "boot-recruit.js": "9835e46e:8347",
-    "boot-rest.js": "7987b87d:8623",
-    "boot-shop.js": "304a151b:6825",
-    "ef2mod.js": "b7875cfc:1818",
-    "recruit-100.js": "d2ea0c5d:8072",
-    "recruit-automation.js": "b105dcd2:14236",
+    "boot-recruit.js": "7154ec8f:9571",
+    "boot-rest.js": "57e3d0d9:8623",
+    "boot-shop.js": "de09f19a:6825",
+    "ef2mod.js": "83850716:1818",
+    "recruit-100.js": "7efb8a38:8289",
+    "recruit-automation.js": "aece23c8:14878",
     "rest-keeper.js": "67ffd576:27710",
     "rest-log.js": "ac5882f6:4672",
-    "rest-panel.js": "694aa8e9:20164",
-    "shop-automation.js": "a4226745:10802",
-    "shop-panel.js": "f3f5736b:7030",
+    "rest-panel.js": "9e403869:20164",
+    "shop-automation.js": "80d7a4a5:10802",
+    "shop-panel.js": "a5f64bcf:7030",
     "status-panel.js": "4e621cb6:15857",
     "ui-shell.js": "330b58e6:15168"
   },
