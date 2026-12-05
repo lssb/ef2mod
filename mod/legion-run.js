@@ -8,7 +8,20 @@ function troopCount(corp) {
   return (corp?.counts ?? []).reduce((total, count) => total + (Number(count) || 0), 0);
 }
 
-export function chooseLegionCard({ cards, corps, corpsOrder, wave, totalWaves }) {
+function promotionGain(unitGrade, currentKind, nextKind, evolved, hero) {
+  if (!(currentKind > 0 && nextKind > 0) || currentKind === nextKind) return 0;
+  const current = unitGrade(currentKind, evolved);
+  const next = unitGrade(nextKind, evolved);
+  if (!(current > 0 && next > 0)) return 0;
+  const frameTier = grade => hero ? Math.min(8, Math.max(5, grade)) : Math.min(4, Math.max(1, grade));
+  return frameTier(next) - frameTier(current);
+}
+
+export function chooseLegionCard(
+  { cards, corps, corpsOrder, wave, totalWaves },
+  unitGrade = () => 0,
+  heroIconKind = corp => corp.heroKind,
+) {
   if (cards?.length !== 3) return -1;
   corps = corps ?? [];
 
@@ -71,12 +84,24 @@ export function chooseLegionCard({ cards, corps, corpsOrder, wave, totalWaves })
       case "soldierAllUp":
         score = Math.min(troops, 16) * 2.9 * weight;
         break;
-      case "soldierChange":
+      case "soldierChange": {
         score = card.element && fielded ? Math.min(troops, 10) * 0.75 : 1.5 * weight;
+        if (fielded && troops > 0 && !card.element) {
+          const evolved = target.counts.some((count, tier) => tier > 0 && count > 0);
+          const gain = promotionGain(unitGrade, target.soldierKind, card.soldierKind, evolved, false);
+          score += gain * Math.min(troops, 16) * 2.4 * weight;
+        }
         break;
-      case "heroChange":
+      }
+      case "heroChange": {
         score = fielded && !target.heroKind ? 18 : 1.5 * weight;
+        if (fielded && target.heroKind) {
+          const gain = promotionGain(unitGrade, heroIconKind(target), card.heroKind, target.heroStage >= 1, true);
+          const level = Math.min(30, target.heroShownLevel ?? target.heroLevel ?? 1);
+          score += gain * (28 + level * 0.35) * (0.75 + 0.25 * weight);
+        }
         break;
+      }
       case "tactic":
         score = fielded && partner ? (card.tacticMaxPercent ?? 0) * 0.75 : 0;
         break;
@@ -96,11 +121,13 @@ export function chooseLegionCard({ cards, corps, corpsOrder, wave, totalWaves })
 
 export async function bootLegionRun(_scope, dock) {
   const url = name => new URL("/assets/chunks/" + name, window.location.origin).href;
-  const [client, pixi] = await Promise.all([import(url("Legion2Flow.js")), import(url("vendor-pixi.js"))]);
-  installLegionRun(client, pixi.z, dock);
+  const [client, pixi, runText] = await Promise.all([
+    import(url("Legion2Flow.js")), import(url("vendor-pixi.js")), import(url("miniAscentText2.js")),
+  ]);
+  installLegionRun(client, pixi.z, dock, runText.h);
 }
 
-export function installLegionRun({ aE: Layer, a3: Store, c: addButton, C: Toast }, Text, dock) {
+export function installLegionRun({ aE: Layer, a3: Store, c: addButton, C: Toast, ax: unitGrade }, Text, dock, heroIconKind) {
   const layer = Layer?.prototype;
   if (!layer?.addChild || !Store?.getInstance || !addButton || !Text) {
     throw new Error("找不到军团战原生闯关界面");
@@ -168,7 +195,7 @@ export function installLegionRun({ aE: Layer, a3: Store, c: addButton, C: Toast 
         stop("选卡界面状态已变化，Auto 已停止");
         return;
       }
-      const index = chooseLegionCard(view.input);
+      const index = chooseLegionCard(view.input, unitGrade, heroIconKind);
       if (index < 0) {
         stop("卡组数据不完整，Auto 已停止");
         return;
