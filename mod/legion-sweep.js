@@ -68,11 +68,8 @@ export function createLegionSweepMount(scope, dock, { Store, addButton, message,
     const chapter = page.selected;
     const hard = page.isHard;
     const store = Store.getInstance();
-    const energy = store.season?.energy;
-    const current = energy?.current;
-    const perRun = energy?.perRun;
-    const canEstimate = Number.isFinite(current) && Number.isFinite(perRun) && perRun > 0;
-    const estimated = canEstimate ? Math.min(SWEEP_LIMIT, Math.max(1, Math.floor(current / perRun))) : 1;
+    const singleCost = cost?.[0];
+    const totalCost = Number(singleCost?.value) * SWEEP_LIMIT;
     const ownBatch = running?.page === page;
     const allowed = button => !page.busy && !button.destroyed && page.body === body;
     const batchX = sweep.x + width + gap;
@@ -82,7 +79,7 @@ export function createLegionSweepMount(scope, dock, { Store, addButton, message,
       label: BATCH_LABEL,
       w: width,
       text: ownBatch ? `扫荡 ${running.done}/${SWEEP_LIMIT}` : "扫荡×10",
-      cost: !ownBatch && cost?.[0] && canEstimate ? [{ ...cost[0], value: String(perRun * estimated) }] : undefined,
+      cost: !ownBatch && totalCost > 0 ? [{ ...singleCost, value: String(totalCost) }] : undefined,
       enabled: !page.busy && !running,
       onTap: () => {
         if (allowed(batch)) void run(shell, page, store, chapter, hard);
