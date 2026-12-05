@@ -19,7 +19,7 @@ const STYLE = {
   dim: "#cbb98f",
 };
 
-const TAB_ORDER = ["recruit", "shop", "rest", "status"];
+const TAB_ORDER = ["recruit", "shop", "rest", "guide", "status"];
 
 export function createDock() {
   if (window.__ef2dock) return window.__ef2dock;
@@ -34,7 +34,8 @@ export function createDock() {
   // and `display:block` — the self-report proved it — yet nothing was painted, because the game's own
   // stage sits above that. There is no reason to be shy here; nothing else in the page uses the slot.
   root.style.cssText =
-    "position:fixed;top:100px;left:6px;z-index:2147483647;display:none;box-sizing:border-box";
+    "--dock-top:min(100px,20vh);position:fixed;top:var(--dock-top);left:6px;z-index:2147483647;" +
+    "display:none;box-sizing:border-box";
 
   const toggle = document.createElement("button");
   toggle.type = "button";
@@ -47,24 +48,19 @@ export function createDock() {
   const panel = document.createElement("div");
   panel.id = "ef2-dock-panel";
   panel.hidden = true;
-  // `overflow:hidden` is the frame's own guarantee: a panel is a fixed 268px column, and any tab that
-  // interpolates a number the game decides (a gem count, an offer name) could otherwise draw outside
-  // the border and over the game. Wrapping each text block is the fix; clipping is what makes a missed
-  // one look like a clipped line instead of a broken layout.
+  // Only the content scrolls. The header keeps its natural height when tabs wrap.
   panel.style.cssText =
-    `margin-top:5px;width:268px;box-sizing:border-box;background:${STYLE.frame};color:${STYLE.text};` +
+    `display:none;flex-direction:column;margin-top:5px;width:268px;max-width:calc(100vw - 12px);` +
+    `max-height:calc(100vh - var(--dock-top) - 37px);max-height:calc(100dvh - var(--dock-top) - 37px);` +
+    `box-sizing:border-box;background:${STYLE.frame};color:${STYLE.text};` +
     `border:1px solid ${STYLE.edge};border-radius:8px;padding:8px;font:12px/1.45 monospace;` +
     "box-shadow:0 3px 12px #0008;overflow:hidden";
 
   const bar = document.createElement("div");
-  bar.style.cssText = "display:flex;align-items:center;gap:4px;margin-bottom:7px";
+  bar.style.cssText = "display:flex;flex:none;align-items:flex-start;gap:4px;margin-bottom:7px";
 
   const tabsBox = document.createElement("div");
-  // 六个标签之后总宽度已经超过容器，原来 overflow:hidden 会把最后一个（状态页）裁成半个字。
-  // 改成横向可滑动 + 收紧内边距：宁可滑一下，也不要让标签显示成"e"。
-  tabsBox.style.cssText =
-    "display:flex;gap:3px;flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;" +
-    "scrollbar-width:none;-ms-overflow-style:none;white-space:nowrap";
+  tabsBox.style.cssText = "display:flex;flex:1;min-width:0;flex-wrap:wrap;gap:4px";
 
   const hide = document.createElement("button");
   hide.type = "button";
@@ -74,10 +70,7 @@ export function createDock() {
     "flex:none;padding:1px 6px;font:bold 14px/1.2 monospace;color:#eba9a0";
 
   const body = document.createElement("div");
-  // 五个工具的面板都在这个 body 里，内容长短差很多（状态页、休息页都长）。
-  // 原来 body 不滚、panel 又 overflow:hidden，加几行就会把底部的按钮顶出屏幕 —— 实测
-  // 休息页加了日志区之后正好把「开始值守」挤出可视区。这里给它一个上限 + 滚动。
-  body.style.cssText = "max-height:calc(76vh - 46px);overflow-y:auto;overscroll-behavior:contain";
+  body.style.cssText = "min-height:0;min-width:0;overflow-y:auto;overscroll-behavior:contain";
 
   bar.append(tabsBox, hide);
   panel.append(bar, body);
@@ -126,6 +119,7 @@ export function createDock() {
   const select = id => {
     const tool = tools.find(entry => entry.id === id);
     if (!tool || !tool.isAvailable()) return false;
+    const changed = current !== id;
     current = id;
     remember("ef2ui.dock.tab", id);
     for (const [key, button] of buttons) {
@@ -135,6 +129,7 @@ export function createDock() {
       button.style.borderColor = active ? STYLE.edge : "#5c4a33";
     }
     body.replaceChildren(tool.element);
+    if (changed) body.scrollTop = 0;
     tool.refresh && tool.refresh();
     return true;
   };
@@ -142,12 +137,12 @@ export function createDock() {
   const setOpen = next => {
     open = next;
     remember("ef2ui.dock.open", next ? "1" : "0");
+    panel.hidden = !next;
+    panel.style.display = next ? "flex" : "none";
     if (!next) {
-      panel.hidden = true;
       if (current && tools.find(t => t.id === current && t.isBusy && t.isBusy())) paintToggle();
       return;
     }
-    panel.hidden = false;
     if (!current || !select(current)) {
       const first = tools.find(tool => tool.isAvailable());
       if (first) select(first.id);
@@ -241,8 +236,7 @@ export function createDock() {
   };
 
   const dock = {
-    // Registration order is tab order. `element` must already be detached from the document;
-    // the dock owns where it gets mounted.
+    // `element` must already be detached from the document; the dock owns where it gets mounted.
     register(tool) {
       if (tools.some(entry => entry.id === tool.id)) return;
       tools.push(tool);
@@ -298,9 +292,9 @@ export function createDock() {
       // install the poll loop, or availability would be recomputed once per bootstrap per tick.
       if (dock.started) return dock;
       dock.started = true;
-      if (recall("ef2ui.dock.open", "0") === "1") setOpen(true);
       const saved = recall("ef2ui.dock.tab", "");
       if (saved) current = saved;
+      if (recall("ef2ui.dock.open", "0") === "1") setOpen(true);
       pump();
       setInterval(pump, 400);
       return dock;

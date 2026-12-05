@@ -1,0 +1,31 @@
+const FEATURES = [
+  ["招募", "招募页可批量招募和随时停止。面板可设轮数、钻石和勋章预算，余额不足或超预算即停。"],
+  ["商店", "面板可看清单，按粉钻预算批量购买礼包和限时商品。"],
+  ["休息", "自动值守、领取休息收益。可设时长、钻石上限、领取加倍、跳冷却和复活加倍。Auto 可在载入时启动或接续值守。"],
+  ["精灵高原", "收藏页可看全宠物碎片关卡，并扫荡已三星的关卡。门票用完即停。"],
+  ["军团战养成", "英雄和士兵批量升星、全色水晶批量合成、用完英雄券和水晶券。"],
+  ["军团战闯关", "已通关章节可扫荡 1 次或最多 10 次，体力不足即停。单人 Auto 会开战、选卡并续战。"],
+  ["战斗倍速", "高原、塔、普通地下城和军团战单人闯关支持 1×、2×、4×、8×。高原、塔和地下城的开场倒计时也跟随倍速。"],
+  ["ef2 状态", "查看游戏和 Mod 版本、检查更新。调试区可做链路诊断、切换来源或回到快照。"],
+];
+
+export function installFeatureGuide(dock) {
+  const guide = document.createElement("dl");
+  guide.id = "ef2-feature-guide";
+  guide.style.cssText = "margin:0;display:grid;gap:0;overflow-wrap:anywhere";
+
+  for (const [index, [name, description]] of FEATURES.entries()) {
+    const row = document.createElement("div");
+    row.style.cssText = index ? "padding:6px 0;border-top:1px solid #5c4a33" : "padding:0 0 6px";
+    const term = document.createElement("dt");
+    term.textContent = name;
+    term.style.cssText = "font-weight:bold;color:#ffe9b8";
+    const details = document.createElement("dd");
+    details.textContent = description;
+    details.style.cssText = "margin:1px 0 0;color:#e8d9b5";
+    row.append(term, details);
+    guide.append(row);
+  }
+
+  dock.register({ id: "guide", label: "功能", element: guide, isAvailable: () => true });
+}
