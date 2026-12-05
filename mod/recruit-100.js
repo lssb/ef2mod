@@ -8,8 +8,8 @@
 // so unlocking it buys one hero for 10000 gems. Measured against the live server, not guessed.
 //
 // The frame (corner toggle, tabs, folding) lives in ui-shell.mjs; this file only owns the contents.
-import { RecruitAutomation } from "./recruit-automation.js?v=202612051203";
-import { openToolScreen } from "./ui-shell.js?v=202612051203";
+import { RecruitAutomation } from "./recruit-automation.js?v=202612051651";
+import { openToolScreen } from "./ui-shell.js?v=202612051651";
 
 const ROUNDS_KEY = "ef2recruit.rounds";
 const DEFAULT_ROUNDS = 100;
