@@ -15,7 +15,7 @@
 // purchasable), buy each still-available offer once. Repeating rounds is what empties a product
 // whose limit is above one; the loop stops on the first round that buys nothing, which is the
 // definition of "sold out" here. Mail collection is a separate module (mail-automation.mjs).
-import { isAmbiguousReply } from "./api-guard.js?v=202612051746";
+import { isAmbiguousReply } from "./api-guard.js?v=202612061638";
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -26,6 +26,21 @@ export const TARGET_SUBS = [0, 1]; // 0 = 礼包, 1 = 限时
 
 export function isShopTarget(product) {
   return !!product && Number(product.main) === 0 && TARGET_SUBS.includes(Number(product.sub));
+}
+
+// Mirror the native red-gem purchase UI updates using only the confirmed response.
+export function applyShopPurchase(scope, productId, body) {
+  const shop = scope.shopData.getInstance();
+  const productVo = shop.getByProductId(productId);
+  if (body) {
+    scope.user.setUserInfo(body, false);
+    if (Array.isArray(body.products)) shop.setAvailProducts(body.products);
+    scope.hud?.getInstance().updateAll();
+  }
+  if (productVo?.rewards?.some(reward => reward.type === "instant" && reward.subType === "petTicket")) {
+    if (scope.spiritData) scope.spiritData.getInstance().isDataLoaded = false;
+  }
+  scope.gameEvents?.getInstance().dispatchCustomEvent("PaymentSuccess", { productId, productVo });
 }
 
 export class ShopAutomation {
@@ -210,7 +225,10 @@ export class ShopAutomation {
         this.message = `第 ${this.round} 轮 · 刷新礼包/限时`;
         this.report(this.status());
 
-        await send("刷新商品", () => this.adapter.refresh());
+        const refreshed = await send("刷新商品", () => this.adapter.refresh());
+        if (refreshed?.success !== true) {
+          throw new Error("商品清单刷新失败，本轮已停止");
+        }
         const offers = offersOf();
         if (!offers.length) {
           message = "没有可买的礼包或限时商品";

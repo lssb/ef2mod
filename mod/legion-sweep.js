@@ -36,11 +36,13 @@ export async function runLegionSweeps({ store, chapter, hard, check, onProgress,
       throw new Error("服务器未确认本次扫荡");
     }
     onProgress(++done);
-    if (done < SWEEP_LIMIT) {
-      // When a sweep reply omits energy, fetch the latest balance before spending again.
-      refreshEnergy = store.season?.energy?.current !== current - perRun;
-      if (gap > 0) await new Promise(resolve => setTimeout(resolve, gap));
-    }
+    // Missing energy needs a fresh read even when the last sweep filled the batch.
+    refreshEnergy = store.season?.energy?.current !== current - perRun;
+    if (done < SWEEP_LIMIT && gap > 0) await new Promise(resolve => setTimeout(resolve, gap));
+  }
+  if (done === SWEEP_LIMIT && refreshEnergy) {
+    check();
+    await store.fetchState();
   }
   return done;
 }

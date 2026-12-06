@@ -16,14 +16,14 @@
 // 这里只补 gem，不擅自打开 on（自动复活总开关）——那属于玩家的意愿，不属于这个面板。
 //
 // 状态唯一来源是 getState 的回复，不是本地 user 对象：本地字段要等游戏自己刷新，
-// 拿它做决策会在一个没刷新的晚上反复空转。setUserData 只在动作成功后同步一下，
-// 让游戏自己的界面跟着走。
+// 拿它做决策会在一个没刷新的晚上反复空转。读状态和动作成功后都同步原生界面。
 export async function bootRest(scope, dock) {
   return Promise.all([
-    import("./rest-panel.js?v=202612051746"),
-    import("./rest-keeper.js?v=202612051746"),
-    import("./rest-log.js?v=202612051746"),
-  ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }]) => {
+    import("./rest-panel.js?v=202612061638"),
+    import("./rest-keeper.js?v=202612061638"),
+    import("./rest-log.js?v=202612061638"),
+    import("./rest-ui.js?v=202612061638"),
+  ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }, { installRestUI }]) => {
       // 日志是这个模块唯一能"走出去"的东西：设备上没有 console（retail WebView），
       // 只能写 localStorage，再用电脑上的 adb 读回来（tools/watch.mjs）。
       // 只写 ASCII，非 ASCII 转 \uXXXX —— 否则中文在 leveldb 里会被交错字节冲成乱码。
@@ -35,24 +35,38 @@ export async function bootRest(scope, dock) {
       const logger = createLogger({ store: storage });
       // 载荷自报版本：这是判断"设备到底加载了哪一版"的唯一可靠依据。
       // leveldb 里的版本串会被 snappy 块压缩打断，grep 得到的是旧版，别拿它当证据。
-      logger.push("info", "boot", `页面载入 · ${location.pathname || "/"} · build 202612051746`, { boot: 1 });
+      logger.push("info", "boot", `页面载入 · ${location.pathname || "/"} · build 202612061638`, { boot: 1 });
       const soulRest = () => scope.services.getInstance().soulRest;
+      const restUI = installRestUI({
+        user: scope.user,
+        hud: scope.hud,
+        layer: scope.soulRestLayer,
+        battleManager: scope.battleManager,
+        events: scope.gameEvents,
+      }, error => logger.push("warn", "restUI", String(error?.message ?? error)));
 
       // 日期字段（soulRestStartAt 等）在服务端是 ISO 字符串，必须走 new Date 而不是 Number ——
       // 这条规则写在 rest-keeper.mjs 的 toState 里，单测覆盖得到。这里不要再抄一份。
 
       const read = async () => {
+        const before = restUI.snapshot();
         const reply = await soulRest().getState();
         if (!reply || reply.success !== true) {
           throw new Error((reply && (reply.error || reply.message)) || "getState 失败");
         }
         const user = pickUser(reply);
         if (!user) throw new Error("getState 回复里没有 user");
-        // 让游戏自己的界面/红点跟上；失败无妨，决策不依赖它。
-        try {
-          scope.user.setUserData(user);
-        } catch (_) {}
-        return toState(user);
+        const state = toState(user);
+        restUI.apply(user, state, { before });
+        return state;
+      };
+
+      const runAction = async action => {
+        const before = restUI.snapshot();
+        const reply = await action();
+        const user = pickUser(reply);
+        if (user) restUI.apply(user, toState(user), { before, action: true });
+        return reply;
       };
 
       // ---- 复活加倍：读写游戏自己的 autoSetting ----------------------------------------
@@ -85,9 +99,9 @@ export async function bootRest(scope, dock) {
       const keeper = new RestKeeper({
         read,
         // 只有字面 true 才花钻石；false / undefined 一律走普通领取。
-        claim: withGem => soulRest().claim(withGem === true),
-        start: () => soulRest().start(),
-        skip: () => soulRest().skipCooldown(),
+        claim: withGem => runAction(() => soulRest().claim(withGem === true)),
+        start: () => runAction(() => soulRest().start()),
+        skip: () => runAction(() => soulRest().skipCooldown()),
       }, { log: logger });
 
       const CTL = /*@ctl@*/ {"auto":false,"hours":8,"bonus":true,"allowSkip":true,"gemBudget":null,"stop":false};

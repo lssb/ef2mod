@@ -3,7 +3,7 @@
 // Scope is the 礼包 + 限时 tabs (main=0, sub in {0,1}); 普通 is skipped by rule. The list underneath
 // is read-only: it shows what the loop is about to buy and how much of each limit is left. Mail is
 // its own tab now — collecting is not part of buying, and payment mail needs a different claim path.
-import { ShopAutomation } from "./shop-automation.js?v=202612051746";
+import { ShopAutomation } from "./shop-automation.js?v=202612061638";
 
 export function installShopPanel(adapter, dock) {
   if (document.getElementById("shop-panel")) return;
@@ -53,7 +53,7 @@ export function installShopPanel(adapter, dock) {
       ].filter(Boolean).join("\n");
       el("list").textContent = red.length
         ? red.slice(0, 5).map(offer => `${String(offer.name).slice(0, 10)} ${offer.price} 购${offer.bought ?? 0}/${offer.limit || "∞"}`).join("\n")
-        : `（无可买）${s.preview || "未查询"}`;
+        : s.error ? "" : s.preview || "未查询";
     } catch (error) {
       el("values").textContent = "读取失败: " + ((error && error.message) || error);
     }
@@ -96,7 +96,7 @@ export function installShopPanel(adapter, dock) {
     try {
       await adapter.refresh();
     } catch (_) {
-      /* the list stays as it was; the run will surface the real error */
+      /* The adapter surfaces the reason in its state. */
     }
     querying = false;
     render();
@@ -108,7 +108,7 @@ export function installShopPanel(adapter, dock) {
   };
 
   el("run").onclick = async () => {
-    if (automation.running) return;
+    if (querying || automation.running) return;
     lines.length = 0;
     el("log").textContent = "";
     try {

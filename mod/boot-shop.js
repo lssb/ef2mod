@@ -29,8 +29,8 @@
 // Mail is NOT handled here — see mail-bootstrap.txt. A purchase that lands in the mailbox is a
 // separate concern with its own retry rules (payment mails are excluded from receiveAll).
 export async function bootShop(scope, dock) {
-  return Promise.all([import("./shop-panel.js?v=202612051746"), import("./shop-automation.js?v=202612051746")]).then(
-    ([{ installShopPanel }, { isShopTarget }]) => {
+  return Promise.all([import("./shop-panel.js?v=202612061638"), import("./shop-automation.js?v=202612061638")]).then(
+    ([{ installShopPanel }, { applyShopPurchase, isShopTarget }]) => {
       const productsOf = () => scope.shopData.getInstance().allProducts || [];
       let availList = null;
       let lastError = "";
@@ -103,6 +103,8 @@ export async function bootShop(scope, dock) {
           },
           offers: offerRows,
           async refresh() {
+            availList = null;
+            lastPreview = "";
             try {
               const response = await scope.services.getInstance().shop.getAvailProducts(1);
               if (response && response.success) {
@@ -130,7 +132,26 @@ export async function bootShop(scope, dock) {
               return { success: false };
             }
           },
-          buy: productId => scope.services.getInstance().shop.confirmRedGemPayment(productId),
+          async buy(productId) {
+            const userId = scope.user.userId;
+            const reply = await scope.services.getInstance().shop.confirmRedGemPayment(productId);
+            if (reply?.success === true && scope.user.userId === userId) {
+              try {
+                applyShopPurchase({
+                  shopData: scope.shopData,
+                  user: scope.user,
+                  hud: scope.hud,
+                  gameEvents: scope.gameEvents,
+                  spiritData: scope.spiritData,
+                }, productId, reply.body);
+              } catch (error) {
+                // A client redraw failure cannot turn an accepted purchase into a retry.
+                lastError = "购买已确认，原生界面同步失败";
+                console.warn("[shop]", error);
+              }
+            }
+            return reply;
+          },
         },
         dock,
       );

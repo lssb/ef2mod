@@ -5,8 +5,8 @@
 // `Unexpected token '<', "<!DOCTYPE "... is not valid JSON` is the gateway answering with HTML, not
 // the shop refusing the purchase — see api-guard.mjs for why that distinction matters here.
 // Re-exported because this module was its first home.
-import { isAmbiguousReply } from "./api-guard.js?v=202612051746";
-export { AMBIGUOUS_REPLY, isAmbiguousReply } from "./api-guard.js?v=202612051746";
+import { isAmbiguousReply } from "./api-guard.js?v=202612061638";
+export { AMBIGUOUS_REPLY, isAmbiguousReply } from "./api-guard.js?v=202612061638";
 
 export class RecruitAutomation {
   constructor(adapter, report = () => {}, onEvent = () => {}) {
