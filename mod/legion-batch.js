@@ -1,5 +1,6 @@
-import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612071837";
-import { createLegionSweepMount } from "./legion-sweep.js?v=202612071837";
+import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612071851";
+import { createLegionSweepMount } from "./legion-sweep.js?v=202612071851";
+import { createLegionRewardsMount } from "./legion-rewards.js?v=202612071851";
 
 const ACTIONS = {
   corps: ["upgrade"],
@@ -52,6 +53,7 @@ export function installLegion(scope, dock, client) {
   const nativeBusy = page => typeof page.busy === "function" ? page.busy() : page.busy;
   const isOpen = (shell, page) => Boolean(shell.parent && shell.activePage === page && !shell.inRun);
   const mountSweep = createLegionSweepMount(scope, dock, { Store, addButton, message, isOpen });
+  const mountRewards = createLegionRewardsMount(scope, dock, { Store, addButton, message, isOpen });
   const seasonReady = () => {
     const { season, run } = getStore();
     return Boolean(season?.seasonId && !run);
@@ -214,6 +216,7 @@ export function installLegion(scope, dock, client) {
 
   const mount = (shell, page) => {
     mountSweep(shell, page);
+    mountRewards(shell, page);
     const actions = ACTIONS[page?.tabId];
     if (!actions || !page.contentContainer) return;
     let state = states.get(page);
