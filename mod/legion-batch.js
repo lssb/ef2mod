@@ -1,6 +1,6 @@
-import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612071851";
-import { createLegionSweepMount } from "./legion-sweep.js?v=202612071851";
-import { createLegionRewardsMount } from "./legion-rewards.js?v=202612071851";
+import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612072205";
+import { createLegionSweepMount } from "./legion-sweep.js?v=202612072205";
+import { createLegionRewardsMount } from "./legion-rewards.js?v=202612072205";
 
 const ACTIONS = {
   corps: ["upgrade"],
@@ -28,8 +28,10 @@ export function installLegion(scope, dock, client) {
   if (!scope.commonConfirm) throw new Error("找不到游戏的原生确认弹窗");
   const modern = client.a9?.prototype?.sweep && client.aJ?.name === "UILayer";
   const {
-    M: Shell, c: addButton, C: Toast, $: top,
+    M: Shell, c: addButton, C: Toast,
   } = client;
+  // The lobby's top inset moved to another export in 1.19.8.
+  const top = modern ? client.a5 : client.$;
   const Store = modern ? client.a9 : client.a3;
   const isRosterKind = modern ? client.ab : client.a5;
   const cardState = modern ? client.bg : client.ba;

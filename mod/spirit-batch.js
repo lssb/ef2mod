@@ -1,4 +1,4 @@
-import { runBatch, spiritStages, spiritSweepPlan } from "./batch-operations.js?v=202612071851";
+import { runBatch, spiritStages, spiritSweepPlan } from "./batch-operations.js?v=202612072205";
 
 const SHOW_ALL_KEY = "ef2spirit.showAllPets";
 

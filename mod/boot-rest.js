@@ -19,10 +19,10 @@
 // 拿它做决策会在一个没刷新的晚上反复空转。读状态和动作成功后都同步原生界面。
 export async function bootRest(scope, dock) {
   return Promise.all([
-    import("./rest-panel.js?v=202612071851"),
-    import("./rest-keeper.js?v=202612071851"),
-    import("./rest-log.js?v=202612071851"),
-    import("./rest-ui.js?v=202612071851"),
+    import("./rest-panel.js?v=202612072205"),
+    import("./rest-keeper.js?v=202612072205"),
+    import("./rest-log.js?v=202612072205"),
+    import("./rest-ui.js?v=202612072205"),
   ]).then(([{ installRestPanel }, { RestKeeper, pickUser, toState }, { createLogger }, { installRestUI }]) => {
       // 日志是这个模块唯一能"走出去"的东西：设备上没有 console（retail WebView），
       // 只能写 localStorage，再用电脑上的 adb 读回来（tools/watch.mjs）。
@@ -35,7 +35,7 @@ export async function bootRest(scope, dock) {
       const logger = createLogger({ store: storage });
       // 载荷自报版本：这是判断"设备到底加载了哪一版"的唯一可靠依据。
       // leveldb 里的版本串会被 snappy 块压缩打断，grep 得到的是旧版，别拿它当证据。
-      logger.push("info", "boot", `页面载入 · ${location.pathname || "/"} · build 202612071851`, { boot: 1 });
+      logger.push("info", "boot", `页面载入 · ${location.pathname || "/"} · build 202612072205`, { boot: 1 });
       const soulRest = () => scope.services.getInstance().soulRest;
       const restUI = installRestUI({
         user: scope.user,

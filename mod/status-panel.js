@@ -16,6 +16,7 @@ const css = `
     <button name="check" style="flex:1">检查更新</button>
     <button name="debug" style="flex:1">调试</button>
   </div>
+  <button name="apply" hidden style="width:100%;margin-top:4px">重启更新…</button>
   <div name="dbg" hidden>
     <div name="detail" style="margin-top:6px;color:#9fb8d7;font-size:11px;white-space:pre-wrap;word-break:break-all"></div>
     <div style="display:flex;gap:6px;margin-top:4px">
@@ -61,47 +62,52 @@ export function installStatusPanel(scope, dock, extra) {
   const render = () => {
     const state = mod();
     const installed = state.installed || {};
-    const config = (extra && extra.config) || {};
+    const payload = state.payload || {};
+    const config = payload.config || (extra && extra.config) || {};
     const symbols = Object.keys(scope || {}).filter(key => scope[key] !== undefined);
     const game = state.game || {};
     const update = state.update || {};
-    const running = state.version || config.version || "?";
+    const legacySnapshot = payload.dir === "/ef2mod/" && !payload.version;
+    const running = legacySnapshot ? "快照（版本未记录）" : "v" + (payload.version || state.version || config.version || "?");
     const fileCount = Object.keys(config.files || {}).length;
 
     // Two version numbers matter and they answer different questions. The payload version is "which
     // build of our code is running"; the game version is "does that build still speak this bundle's
     // minified names". They are shown apart because only the second one can silently break a tool.
-    const gameLine = game.mismatch
+    const gameLine = legacySnapshot ? `游戏 ${game.running || "?"} · 快照兼容性未确认` : game.mismatch
       ? `游戏 ${game.running}  ·  ⚠ 载荷按 ${game.manifest} 构建，符号可能失效`
       : `游戏 ${game.running || "?"}  ·  载荷版本匹配`;
 
     let updateLine;
-    if (update.checking) updateLine = "更新 检查中…";
+    el("apply").hidden = !update.gameReady && !update.pending && update.outcome !== "updated";
+    if (update.gameReady) updateLine = "游戏更新已下载，等待确认";
+    else if (update.pending) updateLine = `Mod 更新 v${update.pending.cfg.version} 已就绪，等待确认`;
+    else if (update.checking) updateLine = "更新 检查中…";
     else if (update.outcome === "updated") updateLine = `更新 已更新到 v${(update.adopted || {}).version || "?"}，重启后生效`;
     else if (update.outcome === "stale") {
       const bad = (update.stale && update.stale.cfg && update.stale.cfg.version) || "?";
       updateLine = `更新 已是最新（忽略 v${bad}：版本号更大但构建更早）`;
     }
-    else if (update.outcome === "latest") updateLine = "更新 已是最新";
+    else if (update.outcome === "incomplete") updateLine = "更新 下载源未通过校验，稍后重试";
+    else if (update.outcome === "latest" && !legacySnapshot) updateLine = "更新 已是最新";
     // A tag answering is not a check: it can only echo itself. Saying 已是最新 here was the same lie as
     // calling an empty failure list a pass — measured 2026-12-03, a round where both indexes timed out
     // reported 已是最新 because the tag had answered.
     else if (update.outcome === "echo") updateLine = "更新 未确认（索引没回答）";
     else if (!update.at) updateLine = "更新 未检查（启动后自动检查）";
-    else if (update.best && update.best.cfg && update.best.cfg.version !== running) {
+    else if (update.best && update.best.cfg && update.best.cfg.version !== (payload.version || state.version)) {
       updateLine = `更新 远端 v${update.best.cfg.version}`;
-    } else if (update.best) updateLine = "更新 已是最新";
+    } else if (update.best && !legacySnapshot) updateLine = "更新 已是最新";
     else updateLine = "更新 没有源回答（不影响工具）";
 
     // Where the payload actually came from. Kept in the visible layer because it answers the only
     // question an update raises: did it take effect, or is this still the copy inside the APK?
-    const payload = state.payload || {};
     const runningFrom = payload.dir
       ? (payload.dir === "/ef2mod/" ? "快照" : "远端") + (payload.retried ? "（重试）" : "")
       : "加载中";
 
     const text = [
-      `载荷 v${running}${fileCount ? " · " + fileCount + " 文件" : ""}`,
+      `载荷 ${running}${fileCount && !legacySnapshot ? " · " + fileCount + " 文件" : ""}`,
       // Its own line: 载荷 + 取用 + 游戏 on one line overflowed 268px and split the phrase. Three short
       // lines read better than one wrapped one on the screen this panel actually runs on.
       `取用 ${runningFrom}`,
@@ -208,7 +214,7 @@ export function installStatusPanel(scope, dock, extra) {
     el("bases").textContent = "检查所有源…";
     let found = null;
     try {
-      found = await api.checkUpdate({ force: true });
+      found = await api.checkUpdate({ force: true, apply: false });
     } catch (error) {
       el("bases").textContent = "✗ " + ((error && error.message) || error);
       return;
@@ -216,7 +222,7 @@ export function installStatusPanel(scope, dock, extra) {
     const report = (api.update && api.update.report) || [];
     const lines = report.map(([base, got]) => (String(got).slice(0, 1) === "✗" ? "  " : "✓ ") + base + "\n    " + got);
     const head = found
-      ? `↓ v${found.cfg.version} 已写入，正在重载…`
+      ? `v${found.cfg.version} 已就绪，可选择重启更新。`
       : report.length
         ? "没有可采纳的新版本（只有更新的才会被采用）"
         : "没有可用的源";
@@ -224,8 +230,15 @@ export function installStatusPanel(scope, dock, extra) {
     // A dead source is the one result that needs the detail, so show it instead of printing the report
     // into a box nobody can see.
     if (report.some(([, got]) => String(got).slice(0, 1) === "✗")) revealDebug();
+    if (found || api.update?.gameReady) api.promptUpdate?.();
   };
 
+  el("apply").onclick = event => {
+    event.stopPropagation();
+    const api = mod();
+    if (typeof api.promptUpdate === "function") api.promptUpdate();
+    else if (!dock.isBusy()) api.reload?.();
+  };
 
   // Saving a source used to write `ef2mod.base` and reload, but the loader only trusts a saved base
   // when `ef2mod.cfg` sits next to it — and that is written by a download, never by hand. So the
@@ -252,12 +265,15 @@ export function installStatusPanel(scope, dock, extra) {
       if (cfg.game && game.running && cfg.game !== game.running) {
         notes.push(`⚠ 按游戏 ${cfg.game} 构建，这台是 ${game.running}`);
       }
-      window.localStorage.setItem("ef2mod.base", base);
-      window.localStorage.setItem("ef2mod.cfg", JSON.stringify(cfg));
+      const target = typeof state.validateSource === "function"
+        ? await state.validateSource(base, cfg)
+        : { dir: base, cfg };
+      window.localStorage.setItem("ef2mod.base", target.dir);
+      window.localStorage.setItem("ef2mod.cfg", JSON.stringify(target.cfg));
       window.localStorage.removeItem("ef2mod.cfgAt");
       window.localStorage.removeItem("ef2mod.tried");
       el("bases").textContent =
-        `✓ ${base}\nv${cfg.version || "?"}${cfg.sha ? " " + cfg.sha : ""}` +
+        `✓ ${target.dir}\nv${cfg.version || "?"}${cfg.sha ? " " + cfg.sha : ""}` +
         (cfg.game ? " · 游戏 " + cfg.game : "") +
         (notes.length ? "\n  " + notes.join("\n  ") : "") +
         "\n重载中…";

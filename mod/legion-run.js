@@ -1,3 +1,5 @@
+import { createLegionChain } from "./legion-chain.js?v=202612072205";
+
 const SPEEDS = [1, 2, 4, 8];
 const SPEED_KEY = "ef2.legion.run.battleSpeed";
 const PICK_DELAY_MS = 1250;
@@ -119,15 +121,15 @@ export function chooseLegionCard(
   return offered[Math.floor(Math.random() * offered.length)] ?? -1;
 }
 
-export async function bootLegionRun(_scope, dock) {
+export async function bootLegionRun(scope, dock) {
   const url = name => new URL("/assets/chunks/" + name, window.location.origin).href;
   const [client, pixi, runText] = await Promise.all([
     import(url("Legion2Flow.js")), import(url("vendor-pixi.js")), import(url("miniAscentText2.js")),
   ]);
-  installLegionRun(client, pixi.z, dock, runText.h);
+  installLegionRun(client, pixi.z, dock, runText.h, () => scope.user?.userId);
 }
 
-export function installLegionRun(client, Text, dock, heroIconKind) {
+export function installLegionRun(client, Text, dock, heroIconKind, getPlayer) {
   const modern = client.a9?.prototype?.sweep && client.aJ?.name === "UILayer";
   const Layer = modern ? client.aJ : client.aE;
   const Store = modern ? client.a9 : client.a3;
@@ -146,18 +148,23 @@ export function installLegionRun(client, Text, dock, heroIconKind) {
   let lastWave = 0;
 
   const message = text => Toast?.getInstance()?.showMessage(text);
+  const Shell = client.M;
+  const chain = typeof Shell?.prototype?.present === "function" && typeof getPlayer === "function"
+    ? createLegionChain({ Store, Shell, addButton, message, dock, getPlayer, disarm: () => stop(undefined, true) })
+    : null;
   dock.registerActivity("军团闯关 Auto", () => armed);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) stop();
   });
 
-  function stop(reason) {
+  function stop(reason, keepChain = false) {
     clearTimeout(timer);
     const wasArmed = armed;
     armed = false;
     lastWave = 0;
     const button = current?.button;
     if (button && !button.destroyed) button.setText("Auto");
+    if (!keepChain && chain?.stop(reason)) return;
     if (wasArmed && reason) message(reason);
   }
 
@@ -173,6 +180,7 @@ export function installLegionRun(client, Text, dock, heroIconKind) {
     const { view, kind } = state;
     timer = setTimeout(() => {
       if (!armed || !live(state)) return;
+      if (chain?.active() && !chain.acceptRun()) return;
       if (view.busy || view.children.some(child => INTERRUPTS.has(child.label))) {
         stop("Auto 已停止，请处理当前界面");
         return;
@@ -242,6 +250,7 @@ export function installLegionRun(client, Text, dock, heroIconKind) {
     const state = { view, kind, offerId };
     views.add(view);
     current = state;
+    if (chain?.acceptRun()) armed = true;
     view.once("destroyed", () => queueMicrotask(() => {
       if (current !== state) return;
       current = undefined;
@@ -295,7 +304,9 @@ export function installLegionRun(client, Text, dock, heroIconKind) {
       const kind = view.constructor.name;
       try {
         if (kind === "RunMerchantView" || kind === "RunResultView") {
-          stop(kind === "RunMerchantView" ? "已到商人页面，Auto 已停止" : undefined);
+          current = undefined;
+          const handled = kind === "RunMerchantView" ? chain?.merchant(view) : chain?.result(view);
+          if (!handled) stop(kind === "RunMerchantView" ? "已到商人页面，Auto 已停止" : undefined);
         } else if (kind === "RunBattleHud" && typeof view.onSpeed === "function") {
           mount(view, "hud");
         } else if (kind === "RunDeployView" && view.input.plate !== false && typeof view.onStart === "function") {
