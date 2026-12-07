@@ -127,7 +127,12 @@ export async function bootLegionRun(_scope, dock) {
   installLegionRun(client, pixi.z, dock, runText.h);
 }
 
-export function installLegionRun({ aE: Layer, a3: Store, c: addButton, C: Toast, ax: unitGrade }, Text, dock, heroIconKind) {
+export function installLegionRun(client, Text, dock, heroIconKind) {
+  const modern = client.a9?.prototype?.sweep && client.aJ?.name === "UILayer";
+  const Layer = modern ? client.aJ : client.aE;
+  const Store = modern ? client.a9 : client.a3;
+  const unitGrade = modern ? client.aD : client.ax;
+  const { c: addButton, C: Toast } = client;
   const layer = Layer?.prototype;
   if (!layer?.addChild || !Store?.getInstance || !addButton || !Text) {
     throw new Error("找不到军团战原生闯关界面");

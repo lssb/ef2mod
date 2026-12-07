@@ -1,5 +1,5 @@
-import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612061638";
-import { createLegionSweepMount } from "./legion-sweep.js?v=202612061638";
+import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612071837";
+import { createLegionSweepMount } from "./legion-sweep.js?v=202612071837";
 
 const ACTIONS = {
   corps: ["upgrade"],
@@ -25,11 +25,14 @@ export async function bootLegion(scope, dock) {
 
 export function installLegion(scope, dock, client) {
   if (!scope.commonConfirm) throw new Error("找不到游戏的原生确认弹窗");
-  // These are the same exports the 1.19.5 lobby uses for its pages and single actions.
+  const modern = client.a9?.prototype?.sweep && client.aJ?.name === "UILayer";
   const {
-    M: Shell, a3: Store, a5: isRosterKind, ba: cardState,
-    c: addButton, c6: { Legion2Flow: Flow } = {}, C: Toast, $: top,
+    M: Shell, c: addButton, C: Toast, $: top,
   } = client;
+  const Store = modern ? client.a9 : client.a3;
+  const isRosterKind = modern ? client.ab : client.a5;
+  const cardState = modern ? client.bg : client.ba;
+  const Flow = (modern ? client.cf : client.c6)?.Legion2Flow;
   if (!Shell?.prototype.present || !Store?.prototype.metaLevelUp || !Store.prototype.buyGacha ||
       !Store.prototype.crystalAction || !Flow?.mainPopup || ![isRosterKind, cardState, addButton].every(fn => typeof fn === "function") ||
       !Toast || !Number.isFinite(top)) {
