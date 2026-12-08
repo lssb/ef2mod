@@ -1,4 +1,4 @@
-import { createLegionChain } from "./legion-chain.js?v=202612072205";
+import { createLegionChain } from "./legion-chain.js?v=202612082325";
 
 const SPEEDS = [1, 2, 4, 8];
 const SPEED_KEY = "ef2.legion.run.battleSpeed";

@@ -1,393 +1,169 @@
-// 「休息」标签页。
-//
-// 钻石加倍、跳冷却和预算在值守中也能改，改完立刻生效（keeper.setOptions 会打断当前等待重新决策）——
-// 需求是"不是全程都要花钻"，所以必须能在睡觉途中拨一下，而不是只能在开始前定死。
-// 这个页面不该有"立刻领取"这类按钮，因为提前领就是亏（产出按已休息时间线性缩水）。
-import { estimateCost, fmtLeft } from "./rest-keeper.js?v=202612072205";
+import { installRestUI, pickUser, toState } from "./rest-ui.js?v=202612082325";
 
-const compact = value => {
-  const n = Number(value) || 0;
-  if (n >= 1e9) return (n / 1e9).toFixed(1) + "B";
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
-  if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
-  return String(Math.round(n));
-};
+const HOUR = 3600000;
+const PRICE_STEP = 200;
 
-export function installRestPanel(keeper, dock, options = {}) {
+function remaining(state, now) {
+  return Math.max(0, state.nextStartAt - now);
+}
+
+export function quoteRestStart(state, now) {
+  const count = Math.ceil(remaining(state, now) / HOUR);
+  const total = count * state.skipCost + PRICE_STEP * count * (count - 1) / 2;
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error("无法确认冷却费用");
+  return { count, total };
+}
+
+export async function shortenAndStart({ read, skip, start, now, check, progress }, accepted) {
+  let state = await read();
+  let spent = 0;
+  let count = 0;
+  for (;;) {
+    check();
+    if (state.resting) throw new Error("已经在休息");
+    if (!(state.record > 0)) throw new Error("暂无每分钟勋章记录，无法开始休息");
+    const quote = quoteRestStart(state, now());
+    if (!quote.count) {
+      const started = await start();
+      if (!started.resting) throw new Error("未确认休息已开始");
+      return spent;
+    }
+    if (count + quote.count > accepted.count || spent + quote.total > accepted.total) {
+      throw new Error("冷却或费用已变化，请重新确认");
+    }
+    if (quote.total > state.gems) throw new Error("钻石不足");
+    const updated = await skip();
+    if (updated.resting || updated.nextStartAt >= state.nextStartAt) {
+      throw new Error("未确认冷却已缩短");
+    }
+    spent += state.skipCost;
+    count++;
+    progress(spent, count);
+    state = updated;
+  }
+}
+
+export function bootRest(scope, dock) {
+  const { user, services, serverTime, commonConfirm, battleManager, gameEvents, soulRestLayer, hud } = scope;
+  if (!user || !services?.getInstance || !serverTime || !commonConfirm?.getInstance ||
+      !battleManager?.getInstance || !soulRestLayer?.getInstance) {
+    throw new Error("找不到灵魂休息的原生组件");
+  }
   if (document.getElementById("rest-panel")) return;
   const content = document.createElement("div");
   content.id = "rest-panel";
   content.innerHTML = `
-    <div name="values" style="margin:0 0 7px;color:#e8d9b5;white-space:pre-wrap;word-break:break-word;min-height:54px"></div>
-    <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center">
-      <label style="white-space:nowrap">值守(小时)</label><input name="hours" type="number" min="0.5" step="0.5" value="8" style="width:100%;min-width:0">
-      <label style="white-space:nowrap">钻石上限</label><input name="budget" type="number" min="0" step="500" placeholder="不限" style="width:100%;min-width:0">
+    <div name="state" style="margin:0 0 6px"></div>
+    <div style="display:grid;gap:6px">
+      <button name="start">一键缩短冷却并开始休息</button>
+      <button name="end">结束灵魂休息</button>
     </div>
-    <div name="est" style="margin:-1px 0 0 0;color:#b8a98a;font-size:11px;white-space:pre-line;min-height:26px"></div>
-    <div name="spend" style="margin:4px 0 0;color:#9fd6a6;font-size:11px;white-space:pre-line">钻石支出：加倍 + 跳冷却（值守中可随时改，立即生效）</div>
-    <label style="display:flex;align-items:center;gap:5px;margin-top:5px;color:#e8d9b5">
-      <input name="bonus" type="checkbox" checked style="width:auto"><span>领取时钻石加倍（1000 钻，勋章 ×2）</span>
-    </label>
-    <label style="display:flex;align-items:center;gap:5px;margin-top:3px;color:#e8d9b5">
-      <input name="skip" type="checkbox" checked style="width:auto"><span>领完冷却时花钱跳过</span>
-    </label>
-    <label style="display:flex;align-items:center;gap:5px;margin-top:3px;color:#e8d9b5">
-      <input name="revive" type="checkbox" checked style="width:auto"><span>复活也用钻石加倍（500 钻）</span>
-    </label>
-    <div name="reviveState" style="margin:-1px 0 0 20px;color:#b8a98a;font-size:11px;min-height:14px"></div>
-    <label style="display:flex;align-items:center;gap:5px;margin-top:5px;color:#e8d9b5">
-      <input name="auto" type="checkbox" style="width:auto"><span>Auto · 游戏载入时自动开始值守</span>
-    </label>
-    <div style="display:flex;gap:6px;margin-top:6px">
-      <button name="run" style="flex:3">开始值守</button><button name="stop" style="flex:2" disabled>停止</button>
-    </div>
-    <div name="status" style="margin-top:5px;color:#e8d9b5;white-space:pre-line">就绪</div>
-    <div name="warn" style="margin-top:2px;color:#e8c07a;white-space:pre-wrap;font-size:11px"></div>
-    <div style="display:flex;gap:6px;align-items:center;margin-top:6px">
-      <span style="color:#8d7f66;font-size:11px;flex:1">日志（重载后仍在）</span>
-      <button name="copy" style="flex:none;padding:1px 7px;font-size:11px">复制</button>
-      <button name="wipe" style="flex:none;padding:1px 7px;font-size:11px">清空</button>
-    </div>
-    <div name="log" style="margin-top:2px;color:#b0a48c;white-space:pre;font-size:10.5px;line-height:1.35;max-height:88px;overflow-y:auto;overflow-x:hidden;background:#1d1a14;border:1px solid #3a3227;border-radius:3px;padding:3px 4px"></div>`;
+    <div name="status" role="status" style="margin-top:6px"></div>`;
   const el = name => content.querySelector(`[name="${name}"]`);
+  const label = el("state");
+  const status = el("status");
+  const startButton = el("start");
+  const endButton = el("end");
+  const restUI = installRestUI({
+    user, hud, layer: soulRestLayer, battleManager, events: gameEvents,
+  });
+  let busy = false;
+  const now = () => Number(serverTime.time);
+  const service = () => services.getInstance().soulRest;
+  const idle = () => battleManager.getInstance().isIdleBattleActive();
 
-  // 按钮只绑 click。
-  //
-  // 这里曾经有一大段错误结论：说是"这个 WebView 不合成 click，所以只能绑 pointerdown"。
-  // 2026-12-04 上午实测推翻了它 —— 同一面板里头部标签、关闭、以及"停止"都能正常响应 adb 的 tap，
-  // 那说明 click 是合成的，事件链路是通的。
-  //
-  // 真正的两个原因是：
-  //   1) 值守在跑时「开始值守」被 disabled（`el("run").disabled = s.active`）。Chrome 对禁用按钮
-  //      仍然应用 :hover，所以按下去会亮一下、然后什么都不发生 —— 看起来像"按钮坏了"。
-  //   2) 面板每秒重排（状态行/预计/日志长度都在变），任何提前几秒取到的坐标都会漂 20~50px。
-  //      我这半天点不中，全是点在按钮上下方的空白里。
-  // 处置：文案随状态改（已在值守/开始值守）＋ 给会变长的文字块固定高度，让这一行不再移动。
-  const onTap = (node, handler) => {
-    if (!node) return;
-    node.addEventListener("click", handler);
-  };
-
-  // 复活加倍是游戏自己的一份设置（autoSetting.gem），不跟随每次值守，所以单独同步。
-  const syncRevive = async () => {
-    if (typeof options.reviveSettings !== "function") {
-      el("revive").disabled = true;
-      el("reviveState").textContent = "（拿不到游戏设置）";
-      return;
-    }
-    try {
-      const current = await options.reviveSettings();
-      if (!current) {
-        el("revive").disabled = true;
-        el("reviveState").textContent = "（拿不到游戏设置）";
-        return;
-      }
-      el("revive").checked = current.gem;
-      el("reviveState").textContent = current.on
-        ? "自动复活已开 · 加倍生效"
-        : "自动复活未开，加倍暂时不触发";
-    } catch (error) {
-      el("reviveState").textContent = "读取失败：" + ((error && error.message) || error);
-    }
-  };
-
-  // 日志只有一个来源：keeper 里的 logger（rest-log.mjs）。面板不再自己攒一份，
-  // 否则"面板看到的"和"设备上存的"会不一样 —— 而设备上那份才是我事后能读到的。
-  const fallback = [];
-  const pushLine = text => {
-    if (keeper && keeper.note) keeper.note("info", "ui", text);
-    else {
-      fallback.push(`--:--:-- · ui ${text}`);
-      while (fallback.length > 12) fallback.shift();
-    }
-    renderLog();
-  };
-
-  const fmtEntry = entry => {
-    const d = new Date(Number(entry.t) || 0);
-    const pad = n => String(n).padStart(2, "0");
-    const hh = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-    const mark = entry.lv === "err" ? "✖" : entry.lv === "warn" ? "⚠" : entry.lv === "ok" ? "✔" : "·";
-    return `${hh} ${mark} ${entry.tag} ${entry.m}`;
-  };
-
-  const allEntries = () => {
-    const logger = keeper && keeper.log;
-    if (logger && typeof logger.entries === "function") return logger.entries();
-    return [];
-  };
-
-  const renderLog = () => {
-    if (!el("log")) return;
-    const entries = allEntries();
-    const rows = (entries.length ? entries : fallback).slice(-12).map(e =>
-      typeof e === "string" ? e : fmtEntry(e)
-    );
-    const node = el("log");
-    node.textContent = rows.length ? rows.join("\n") : "（还没有日志）";
-    // 钉在底部：值守一晚上，最需要的永远是最后一条。
-    node.scrollTop = node.scrollHeight;
-  };
-
-  const renderEstimate = () => {
-    try {
-      // skipCost 是 200 × (count + 1)，反推当前已跳次数，估算才不会低。
-      const st = keeper.state;
-      const skipCount = st && st.skipCost ? Math.max(0, Math.round(st.skipCost / 200) - 1) : 0;
-      const s = keeper.status();
-      // 值守中报"剩余时段"的量，报整夜会一直显示一个已经花掉的价格。
-      const hours = s.active && s.until
-        ? Math.max(0, s.until - Date.now()) / 3600000
-        : Math.max(0.5, Number(el("hours").value) || 8);
-      const est = estimateCost({
-        hours,
-        bonus: el("bonus").checked,
-        allowSkip: el("skip").checked,
-        skipCount,
-      });
-      const parts = [];
-      if (est.claims) parts.push(`领 ${est.claims} 次${el("bonus").checked ? " ×加倍" : ""}`);
-      if (est.skips) parts.push(`跳 ${est.skips} 次冷却`);
-      const prefix = s.active ? "剩余时段" : "预计";
-      const head = parts.length
-        ? `${prefix}约 ${est.gems.toLocaleString()} 钻（${parts.join(" + ")}）`
-        : `${prefix}不花钻石`;
-      // 多打一个 0 太容易了，而代价是几天的钻石。超过 12 小时就把天数摆出来。
-      const longHall = !s.active && hours > 12;
-      el("est").textContent = longHall
-        ? `${head}\n⚠ ${hours} 小时 ≈ ${(hours / 24).toFixed(1)} 天，确认不是多打了一个 0`
-        : head;
-    } catch (_) {}
-  };
-
-  const render = () => {
-    try {
-      const s = keeper.status();
-      const st = keeper.state;
-      const record = Number(st && st.record) || 0;
-      const full = record * 240 * 0.8; // 4h × 记录 × 基础 80% 效率
-      const left = s.until ? Math.max(0, s.until - Date.now()) : 0;
-      el("values").textContent = [
-        s.active ? `值守中 · 剩 ${fmtLeft(left)}` : s.message || "空闲",
-        `已领 ${s.claims} 次${s.doubled ? `（加倍 ${s.doubled} 次）` : ""} · 回收 ${s.keptHours.toFixed(2)}h / 已过 ${s.elapsedHours.toFixed(2)}h` +
-          (s.lastEarned ? ` · 上次到账 ${compact(s.lastEarned)}` : ""),
-        record ? `记录 ${compact(record)}/分 · 单次满额约 ${compact(full)}` : "记录 未读到",
-      ].join("\n");
-      el("spend").textContent = s.active
-        ? `钻石支出：${s.spending}（值守中可随时改，下一次决策就生效）`
-        : `钻石支出：${keeper.describeSpending()}`;
-      // 到账校验的结论单独一行、换个颜色 —— 它比"花了多少钻"更值得看。
-      el("warn").textContent = s.warning ? "⚠ " + s.warning : "";
-      el("status").textContent =
-        `${s.message}` +
-        (s.gemsSpent ? ` · 共花 ${s.gemsSpent} 钻` : "") +
-        (s.failures ? ` · 连续失败 ${s.failures}` : "") +
-        (s.error ? `\n${s.error}` : "");
-      el("run").disabled = s.active;
-      // 文案跟着状态走。原因很具体：禁用按钮在 Chrome 里**仍然会**响应 :hover（按下会亮一下），
-      // 但 click 被完全吞掉 —— 于是"点了有反馈、但什么都没发生"。这不是按钮坏了，是它在值守中
-      // 本来就不该按。把字改掉，让"不能按"这件事在按下之前就说清楚，别再让人以为点得动。
-      el("run").textContent = s.active ? "已在值守" : "开始值守";
-      el("stop").disabled = !s.active;
-      // 只有"值守时长"在跑起来之后锁住（它决定 until，中途改会让计时语义变模糊）。
-      // 加倍 / 跳冷却 / 预算三件事必须能在值守中切换 —— 那正是"不是全程都要花钻"的入口。
-      el("hours").disabled = s.active;
-      renderLog();
-    } catch (error) {
-      el("values").textContent = "读取失败: " + ((error && error.message) || error);
-    }
-  };
-
-  keeper.report = () => render();
-  keeper.onEvent = event => {
-    if (event.type === "ok") pushLine(`✓ ${event.label}${event.message ? " " + event.message : ""}`);
-    else if (event.type === "refused") pushLine(`✕ ${event.label} 被拒 ${event.message || ""}`);
-    else if (event.type === "error") pushLine(`✕ ${event.label} ${event.message || ""}`);
-    else if (event.type === "start") pushLine(`▸ ${event.label}`);
-    else if (event.type === "stop") pushLine(`■ ${event.label}`);
-  };
-
-  const doStart = event => {
-    event.stopPropagation();
-    // 整条启动路径必须自带兜底。这段代码跑在设备上没有 console 的 WebView 里，
-    // 抛出的异常只会静静消失，用户看到的就是"点了没反应"。所以任何失败都要落到状态行上。
-    try {
-      if (keeper.active) return;
-      // 这里原来是 `lines.length = 0` —— `lines` 早已重命名成 `fallback`，这一行漏改，
-      // 而且它在这个文件里再没有第二处定义。后果不是"清空日志失败"，是整个 handler
-      // 在第一步就抛 ReferenceError：keeper.start() 从未执行，于是开始按钮
-      // "有 hover、无动作"。2026-12-04 用户报"能点停止、点不动开始"，根因就是这一行。
-      fallback.length = 0;
-      el("log").textContent = "（还没有日志）";
-      // 留空 = 不限。三件事都要：加倍、跳冷却、不因一笔开支挤掉另一笔。
-      const rawBudget = String(el("budget").value || "").trim();
-      const started = keeper.start({
-        hours: Math.max(0.5, Number(el("hours").value) || 8),
-        allowSkip: el("skip").checked,
-        bonus: el("bonus").checked,
-        gemBudget: rawBudget === "" ? Infinity : Math.max(0, Number(rawBudget) || 0),
-      });
-      if (!started) {
-        el("status").textContent = "没启动：keeper 认为已经在跑";
-        return;
-      }
-      render();
-      // run() 是整轮值守的循环（最长 8 小时），这里**不能 await** —— 一 await，这个 handler
-      // 就悬到值守结束；而且它中途抛的任何异常都会被误报成"开始失败"。
-      // 写成自兜底的游离调用，失败直接落到状态行和日志里。
-      Promise.resolve(keeper.run()).catch(error => {
-        const msg = (error && error.message) || String(error);
-        el("status").textContent = "值守循环异常：" + msg;
-        pushLine("✕ 值守循环异常 " + msg);
-        render();
-      });
-      render();
-    } catch (error) {
-      const msg = (error && error.message) || String(error);
-      el("status").textContent = "开始失败：" + msg;
-      pushLine("✕ 开始失败 " + msg);
-    }
-  };
-  el("run").onclick = doStart;
-  const doStop = event => {
-    event.stopPropagation();
-    keeper.stop("手动停止");
-  };
-  el("stop").onclick = doStop;
-  // 复制整份日志：设备被锁住的夜里，这是把现场带出来最省事的办法。
-  // WebView 有可能禁掉 navigator.clipboard（不是安全上下文或权限被拒），所以留一条
-  // execCommand 的退路；两条都不通就明说"去截图"，不假装成功。
-  el("copy").onclick = async event => {
-    event.stopPropagation();
-    const entries = allEntries();
-    const text = entries.length ? entries.map(fmtEntry).join("\n") : "（没有日志）";
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(text);
-      ok = true;
-    } catch (_) {}
-    if (!ok) {
-      try {
-        const box = document.createElement("textarea");
-        box.value = text;
-        box.style.cssText = "position:fixed;left:-9999px;top:0";
-        document.body.append(box);
-        box.select();
-        ok = document.execCommand("copy");
-        box.remove();
-      } catch (_) {}
-    }
-    pushLine(ok ? `已复制 ${entries.length} 条日志` : "复制失败（WebView 拦了剪贴板），用截图代替");
-  };
-
-  el("wipe").onclick = event => {
-    event.stopPropagation();
-    const logger = keeper && keeper.log;
-    if (logger && typeof logger.clear === "function") logger.clear();
-    fallback.length = 0;
-    pushLine("日志已清空");
-  };
-
-  // 运行中拨开关：不走 start()，直接改 keeper 的当前参数，并立刻重新决策。
-  const applySpending = (notify = true) => {
-    const rawBudget = String(el("budget").value || "").trim();
-    keeper.setOptions({
-      bonus: el("bonus").checked,
-      allowSkip: el("skip").checked,
-      gemBudget: rawBudget === "" ? Infinity : Math.max(0, Number(rawBudget) || 0),
-    });
-    renderEstimate();
-    if (notify && keeper.active) pushLine(`钻石支出 → ${keeper.describeSpending()}`);
-  };
-  for (const name of ["bonus", "skip", "budget"]) {
-    el(name).addEventListener("change", () => applySpending(true));
+  function paint() {
+    const state = toState(user);
+    const left = remaining(state, now());
+    label.textContent = state.resting ? "灵魂休息中" : left > 0
+      ? `冷却剩余 ${Math.ceil(left / 60000)} 分钟` : "可以开始灵魂休息";
+    startButton.disabled = busy || !user.userId || !idle() || state.resting;
+    endButton.disabled = busy || !user.userId || !idle() || !state.resting;
   }
 
-  el("auto").checked = options.auto === true;
-  el("auto").addEventListener("change", () => options.setAuto?.(el("auto").checked));
-
-  el("revive").onchange = async event => {
-    event.stopPropagation();
-    const want = el("revive").checked;
-    el("revive").disabled = true;
-    try {
-      if (typeof options.setReviveBonus === "function") await options.setReviveBonus(want);
-      pushLine(want ? "复活加倍 已开" : "复活加倍 已关");
-    } catch (error) {
-      el("revive").checked = !want;
-      pushLine("复活设置失败：" + ((error && error.message) || error));
-    } finally {
-      syncRevive();
+  function checkPlayer(player) {
+    if (!player || user.userId !== player || document.hidden || !idle()) {
+      throw new Error("账号或游戏界面已变化");
     }
-  };
+    if (!(now() > 0)) throw new Error("未同步服务器时间");
+  }
 
-  // 开关的持久化出入口。值守"在哪一轮"由 boot-rest 的 RUN_KEY 管，这里只管那几个开关本身。
-  //
-  // 为什么必须分开存：RUN_KEY 只在"有一轮值守在跑"时才有意义，于是它的恢复条件带着
-  // left > 20min 的闸门 —— 一旦那一轮结束、或者玩家只是把面板调好还没点开始，重载之后
-  // 开关就全被打回 HTML 里的默认值。重载是常态（应用更新、WebView 被系统回收），
-  // 结果是"睡前调好的只加倍/预算 2000，醒来发现跑的是另一套"。
-  //
-  // 回填不触发 change 事件（程序赋值不冒泡），所以这里显式同步给 keeper ——
-  // 否则会出现"面板勾着加倍、keeper 却按不加倍跑"的分裂，比不持久化更糟。
-  const readState = () => {
-    const rawBudget = String(el("budget").value || "").trim();
-    return {
-      hours: Math.max(0.5, Number(el("hours").value) || 8),
-      bonus: el("bonus").checked === true,
-      allowSkip: el("skip").checked === true,
-      // null 表示不限 —— Infinity 过不了 JSON，落盘会变成 null，两边统一用 null
-      gemBudget: rawBudget === "" ? null : Math.max(0, Number(rawBudget) || 0),
+  async function sync(player, action, mutate = false) {
+    checkPlayer(player);
+    const before = restUI.snapshot();
+    const reply = await action();
+    const data = pickUser(reply);
+    if (!data) throw new Error(reply?.error?.message || reply?.message || (typeof reply?.error === "string" ? reply.error : "服务器未返回休息状态"));
+    const state = toState(data);
+    checkPlayer(player);
+    if (!Object.hasOwn(data, "soulRestStartAt") || !Object.hasOwn(data, "soulRestNextStartAt") ||
+        !restUI.apply(data, state, { before, action: mutate })) {
+      throw new Error("未确认最新休息状态");
+    }
+    return state;
+  }
+
+  async function perform(action, revealError = false) {
+    if (busy) return;
+    busy = true;
+    status.textContent = "";
+    paint();
+    try {
+      await action();
+    } catch (error) {
+      status.textContent = String(error?.message || error);
+      if (revealError) dock.focus("rest");
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+
+  startButton.onclick = () => perform(async () => {
+    const player = user.userId;
+    const read = () => sync(player, () => service().getState());
+    const state = await read();
+    if (state.resting || !(state.record > 0)) {
+      throw new Error(state.resting ? "已经在休息" : "暂无每分钟勋章记录，无法开始休息");
+    }
+    const quote = quoteRestStart(state, now());
+    if (quote.count && quote.total > state.gems) throw new Error(`钻石不足，需 ${quote.total} 钻石`);
+    const run = async () => {
+      let spent = 0;
+      try {
+        await shortenAndStart({
+          read, now, check: () => checkPlayer(player),
+          skip: () => sync(player, () => service().skipCooldown(), true),
+          start: () => sync(player, () => service().start(), true),
+          progress: amount => { spent = amount; status.textContent = `已花 ${amount} 钻石，正在处理冷却`; },
+        }, quote);
+      } catch (error) {
+        throw new Error(spent ? `已确认花费 ${spent} 钻石。 ${error.message}` : error.message);
+      }
+      status.textContent = spent ? `已花 ${spent} 钻石并开始休息` : "已开始休息";
+      dock.close();
     };
-  };
-  const applyState = state => {
-    if (!state || typeof state !== "object") return;
-    if (Number(state.hours) > 0) el("hours").value = String(state.hours);
-    el("bonus").checked = state.bonus !== false;
-    el("skip").checked = state.allowSkip !== false;
-    el("budget").value = state.gemBudget == null ? "" : String(state.gemBudget);
-    applySpending(false);
-  };
-
-  dock.register({
-    id: "rest",
-    label: "休息",
-    element: content,
-    // 不依赖任何界面是否打开：getState 在任何屏幕上都能读。
-    isAvailable: () => true,
-    // 值守中必须报告 busy —— 应用更新会 reload 页面，那一夜就断了。
-    // 只在一个动作真正在途时才拦住热更新，而不是"整轮值守期间"。
-    //
-    // 原来的写法是 `() => keeper.active`，后果 2026-12-04 早上暴露得很彻底：游戏 OTA 到 1.18.95.3，
-    // 载荷的 game 门牌还是 1.18.95.2，加载器按规则拒绝采纳新载荷；而它每次想检查更新时，守卫都在
-    // "值守中" → 检查被无限推迟 → 状态页一直显示"已是最新"，我发了一整天版本一版都没进去。
-    //
-    // 语义上也不对：值守 8 小时里有 99.9% 的时间在等待，重载页面并不会打断任何一次服务调用，
-    // 载入后从 getState 重新读一次就能接上（RUN_KEY 也还在）。真正不能被重载切开的只有
-    // claim/start/skip 那一瞬间，那时 inFlight 才有值。
-    isBusy: () => Boolean(keeper.inFlight),
-    refresh: () => render(),
+    if (!quote.count) return run();
+    dock.close();
+    commonConfirm.getInstance().show(
+      `最多缩短冷却 ${quote.count} 次，共花 ${quote.total} 钻石。冷却结束后立即开始灵魂休息？`,
+      () => { void perform(run, true); },
+      () => dock.focus("rest"),
+    );
   });
 
-  el("hours").addEventListener("change", () => options.saveOptions?.());
-  for (const name of ["hours", "bonus", "skip"]) {
-    el(name).addEventListener("input", renderEstimate);
-    el(name).addEventListener("change", renderEstimate);
-  }
-  renderEstimate();
-  syncRevive();
-  setInterval(() => {
-    if (dock.isOpen()) render();
-  }, 1000);
+  endButton.onclick = () => perform(async () => {
+    const player = user.userId;
+    const state = await sync(player, () => service().getState());
+    if (!state.resting) throw new Error("当前没有进行中的灵魂休息");
+    const url = new URL("/assets/chunks/SoulRestEndConfirmPopup.js", window.location.origin);
+    const { SoulRestEndConfirmPopup } = await import(url.href);
+    checkPlayer(player);
+    if (user.soulRestStartAt !== state.startAt) throw new Error("休息状态已变化");
+    dock.close();
+    SoulRestEndConfirmPopup.getInstance().show();
+  });
 
-  // 统一把 <button> 的 onclick 转成 addEventListener("click")（原因见上面 onTap 的注释）。
-  // 放在最后做，是因为前面各处的赋值顺序不该为了这个改动被重排。
-  for (const btn of content.querySelectorAll("button")) {
-    const handler = btn.onclick;
-    if (typeof handler !== "function") continue;
-    btn.onclick = null;
-    onTap(btn, handler);
-  }
-  // 给 boot-rest 用：载入时把上次的开关摆回去，开始/改开关时顺手落盘。
-  return { readState, applyState };
+  dock.register({ id: "rest", label: "休息", element: content, isAvailable: () => true, isBusy: () => busy, refresh: paint });
+  setInterval(() => { if (content.isConnected) paint(); }, 1000);
 }
