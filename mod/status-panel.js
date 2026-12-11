@@ -1,8 +1,8 @@
 // Loader status tab — the only place the loader can be inspected, because a retail WebView has no
 // console and no remote debugging socket.
 //
-// Two audiences, two layers. What a player needs is three lines: which payload runs, whether it
-// matches this game build, and whether an update is waiting. What *we* need — origin, the source the
+// Two audiences, two layers. Players see which payload runs, its source and whether an update
+// is waiting. The debug view shows origin, the source the
 // config came from, the payload hash, the symbol count, the four-request reachability probe, the
 // source override — used to sit in the same column and made the tab unreadable on a 360px screen.
 // It is all still here, one tap away behind 调试.
@@ -65,18 +65,10 @@ export function installStatusPanel(scope, dock, extra) {
     const payload = state.payload || {};
     const config = payload.config || (extra && extra.config) || {};
     const symbols = Object.keys(scope || {}).filter(key => scope[key] !== undefined);
-    const game = state.game || {};
     const update = state.update || {};
     const legacySnapshot = payload.dir === "/ef2mod/" && !payload.version;
     const running = legacySnapshot ? "快照（版本未记录）" : "v" + (payload.version || state.version || config.version || "?");
     const fileCount = Object.keys(config.files || {}).length;
-
-    // Two version numbers matter and they answer different questions. The payload version is "which
-    // build of our code is running"; the game version is "does that build still speak this bundle's
-    // minified names". They are shown apart because only the second one can silently break a tool.
-    const gameLine = legacySnapshot ? `游戏 ${game.running || "?"} · 快照兼容性未确认` : game.mismatch
-      ? `游戏 ${game.running}  ·  ⚠ 载荷按 ${game.manifest} 构建，符号可能失效`
-      : `游戏 ${game.running || "?"}  ·  载荷版本匹配`;
 
     let updateLine;
     el("apply").hidden = !update.gameReady && !update.pending && update.outcome !== "updated";
@@ -108,14 +100,10 @@ export function installStatusPanel(scope, dock, extra) {
 
     const text = [
       `载荷 ${running}${fileCount && !legacySnapshot ? " · " + fileCount + " 文件" : ""}`,
-      // Its own line: 载荷 + 取用 + 游戏 on one line overflowed 268px and split the phrase. Three short
-      // lines read better than one wrapped one on the screen this panel actually runs on.
       `取用 ${runningFrom}`,
-      gameLine,
       updateLine,
-      // A payload whose symbol table no longer matches the bundle is the one failure that makes every
-      // tab lie about itself, so it stays in the visible layer rather than behind 调试.
-      symbols.length ? "" : "（符号全空：mod.json 与这个游戏版本对不上）",
+      !symbols.length ? "未加载原生组件，请查看调试" :
+        installed.failures?.length ? "部分工具未就绪，请查看调试" : "",
     ].filter(Boolean).join("\n");
 
     // The second layer: what we read while building this, not what a player needs. Keeping it mounted
@@ -261,10 +249,6 @@ export function installStatusPanel(scope, dock, extra) {
       const running = state.version || "";
       const notes = [];
       if (running && cfg.version !== running) notes.push(`当前运行 v${running}`);
-      const game = state.game || {};
-      if (cfg.game && game.running && cfg.game !== game.running) {
-        notes.push(`⚠ 按游戏 ${cfg.game} 构建，这台是 ${game.running}`);
-      }
       const target = typeof state.validateSource === "function"
         ? await state.validateSource(base, cfg)
         : { dir: base, cfg };
@@ -274,7 +258,6 @@ export function installStatusPanel(scope, dock, extra) {
       window.localStorage.removeItem("ef2mod.tried");
       el("bases").textContent =
         `✓ ${target.dir}\nv${cfg.version || "?"}${cfg.sha ? " " + cfg.sha : ""}` +
-        (cfg.game ? " · 游戏 " + cfg.game : "") +
         (notes.length ? "\n  " + notes.join("\n  ") : "") +
         "\n重载中…";
       setTimeout(() => location.reload(), 800);

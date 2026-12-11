@@ -9,7 +9,7 @@
 // purchase (that path costs 10000 gems per hero, measured against the live server).
 // The dock is a singleton: whichever bootstrap loads first builds it, the other one joins.
 export async function bootRecruit(scope, dock) {
-  return import("./recruit-100.js?v=202612091954").then(({ installRecruit100 }) => {
+  return import("./recruit-100.js?v=202612102109").then(({ installRecruit100 }) => {
     const batchButtons = new WeakMap();
     let releaseInput;
     installRecruit100({
