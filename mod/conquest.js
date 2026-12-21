@@ -1,4 +1,4 @@
-import { createTicketAction } from "./ticket-batch.js?v=202612220007";
+import { createTicketAction } from "./ticket-batch.js?v=202612220023";
 
 const speeds = [1, 2, 4, 8];
 const key = "ef2.labyrinth.battleSpeed";
@@ -65,6 +65,20 @@ export function planTraits(map, tribe, owned, budget) {
   return best.path.length ? { ...best, initial } : null;
 }
 
+export function maxSweeps(v) {
+  const { state, stage, tier } = v;
+  if (!state || v.tab !== 0 || v.view !== "ready" || ![0,1].includes(tier) ||
+      !Number.isSafeInteger(stage) || stage < 1 || !v.sweepButton?.visible) return 0;
+  const entry = v.map?.stage?.(stage, tier);
+  const cleared = tier ? state.hard : state.cleared;
+  const daily = tier ? state.dailyHard : state.daily;
+  const limit = entry?.kind === "castle" ? state.rules?.castleTry : state.rules?.midTry;
+  const used = daily?.[stage] ?? 0;
+  if (!entry || ![cleared, limit, used, state.free, state.paid].every(n => Number.isSafeInteger(n) && n >= 0)
+      || stage > cleared) return 0;
+  return Math.max(0, Math.min(limit - used, state.free + state.paid));
+}
+
 export function installConquest(scope, dock, Popup) {
   const { Button, message } = scope.mineKit();
   const proto = Popup?.prototype;
@@ -106,6 +120,42 @@ export function installConquest(scope, dock, Popup) {
         } finally { investing = false; }
       });
   }
+  let sweeping = false;
+  dock.registerActivity("征服扫荡", () => sweeping);
+  function layoutSweep(v, ui) {
+    const single = v.sweepButton;
+    if (!single || !v.formationView || !v.settle) return;
+    if (!ui.max && v.tab === 0 && v.view === "ready" && single.visible) {
+      const width = single.width;
+      const max = new Button("扫荡 Max", 156, 12);
+      max.height = single.height;
+      max.width = 156;
+      max.position.set(single.x + width - 156, single.y);
+      max.onClick = async () => {
+        if (sweeping || tickets.running || v.busy || v.starting || !v.parent || document.hidden) return;
+        const count = maxSweeps(v);
+        if (!count) return;
+        sweeping = true;
+        try {
+          await v.settle({type:"sweep", stage:v.stage, tier:v.tier, count}, v.subMenu.lblTitle.text, true);
+        } finally { sweeping = false; }
+      };
+      v.formationView.addChild(max);
+      single.width = width - 164;
+      ui.max = max;
+    }
+    if (ui.max) {
+      ui.max.visible = v.tab === 0 && v.view === "ready" && single.visible;
+      ui.max.activated = !v.busy && !v.starting && maxSweeps(v) > 0;
+    }
+  }
+  const update = proto.updateControls;
+  proto.updateControls = function (...args) {
+    const result = update.apply(this, args);
+    const ui = controls.get(this);
+    if (ui) layoutSweep(this, ui);
+    return result;
+  };
   function mount(v) {
     if (!v.state || !v.map) return;
     let ui = controls.get(v);
@@ -118,6 +168,7 @@ export function installConquest(scope, dock, Popup) {
       ui = { buy };
       controls.set(v, ui);
     }
+    layoutSweep(v, ui);
     ui.buy.visible = v.tab === 0 && v.ticket.visible;
     if (v.tab === 2 && v.board && !ui.add) {
       const add = new Button("一键加点", 140, 12);
