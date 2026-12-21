@@ -1,6 +1,6 @@
-import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612102109";
-import { createLegionSweepMount } from "./legion-sweep.js?v=202612102109";
-import { createLegionRewardsMount } from "./legion-rewards.js?v=202612102109";
+import { crystalTickets, nextCrystalMerge, nextDraw, nextUpgrade, runBatch } from "./batch-operations.js?v=202612211319";
+import { createLegionSweepMount } from "./legion-sweep.js?v=202612211319";
+import { createLegionRewardsMount } from "./legion-rewards.js?v=202612211319";
 
 const ACTIONS = {
   corps: ["upgrade"],
