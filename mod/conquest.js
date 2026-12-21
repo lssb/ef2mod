@@ -1,0 +1,145 @@
+import { createTicketAction } from "./ticket-batch.js?v=202612220007";
+
+const speeds = [1, 2, 4, 8];
+const key = "ef2.labyrinth.battleSpeed";
+export function installSpeed(Base, mode) {
+  const proto = Base?.prototype;
+  if (!mode || !["applyBattleSpeed", "cycleBattleSpeed", "loadSavedBattleSpeed", "saveBattleSpeed"]
+    .every(k => typeof proto?.[k] === "function")) throw Error("找不到征服战斗倍速组件");
+  const { cycleBattleSpeed, loadSavedBattleSpeed, saveBattleSpeed } = proto;
+  const isConquest = battle => battle.constructor.name === "LabyrinthBattleController";
+  proto.cycleBattleSpeed = function (...args) {
+    if (!isConquest(this)) return cycleBattleSpeed.apply(this, args);
+    const speed = speeds[(speeds.indexOf(mode.guildWarSpeed) + 1) % speeds.length];
+    this.applyBattleSpeed(speed);
+    this.saveBattleSpeed(speed);
+  };
+  proto.loadSavedBattleSpeed = function (...args) {
+    if (!isConquest(this)) return loadSavedBattleSpeed.apply(this, args);
+    try { const n = Number(localStorage.getItem(key)); if (speeds.includes(n)) return n; } catch {}
+    return 1;
+  };
+  proto.saveBattleSpeed = function (speed) {
+    if (!isConquest(this)) return saveBattleSpeed.call(this, speed);
+    try { localStorage.setItem(key, String(speed)); } catch {}
+  };
+}
+
+// Same weights as the client's ExpeditionMap armyPower, including the eight-level evolution bonus.
+export function power({ units, bonus }) {
+  const weights = [.3, 1, 1.5, .12, .5, .5];
+  return units.reduce((sum, u) => sum + u.count * 1.03 ** (8 * (u.grade - 1) + u.level - 1 + (u.evolved ? 8 : 0)), 0)
+    * (1 + bonus.reduce((sum, b, i) => sum + b * weights[i], 0) / 100);
+}
+
+export function planTraits(map, tribe, owned, budget) {
+  if (!Number.isSafeInteger(budget) || budget < 1) return null;
+  const cells = map.board(tribe);
+  const initial = power(map.army(owned, tribe));
+  const start = { ids: owned, path: [], cost: 0, score: initial };
+  let best = start;
+  const limit = Math.min(budget, 64);
+  const buckets = Array.from({ length: limit + 1 }, () => new Map());
+  buckets[0].set("", start);
+  // Keep a beam per spent point so a cheap detour can still reach a high-value evolution.
+  for (let spent = 0; spent < limit; spent++) {
+    const beam = [...buckets[spent].values()].sort((a,b) => b.score - a.score).slice(0, 16);
+    buckets[spent].clear();
+    for (const node of beam) {
+      const have = new Set([0, ...node.ids]);
+      const frontier = new Set([...have].flatMap(id => cells[id].neighbors));
+      for (const id of frontier) {
+        const price = cells[id].price, cost = spent + price;
+        if (have.has(id) || !Number.isSafeInteger(price) || price <= 0 || cost > limit ||
+            map.state(node.ids, tribe, id, have, map.cost(node.ids)) !== "open") continue;
+        const path = node.path.concat(id);
+        const signature = path.slice().sort((a,b) => a-b).join(",");
+        if (buckets[cost].has(signature)) continue;
+        const ids = node.ids.concat(id);
+        const next = { ids, path, cost, score: power(map.army(ids, tribe)) };
+        buckets[cost].set(signature, next);
+        if (next.score > best.score || (next.score === best.score && cost < best.cost)) best = next;
+      }
+    }
+  }
+  return best.path.length ? { ...best, initial } : null;
+}
+
+export function installConquest(scope, dock, Popup) {
+  const { Button, message } = scope.mineKit();
+  const proto = Popup?.prototype;
+  if (!proto?.renderTab || !proto.perform || !proto.updateControls) throw Error("征服界面不匹配");
+  const controls = new WeakMap();
+  const tickets = createTicketAction(scope, dock, "征服", {
+    ready: v => v.parent && v.tab === 0 && !v.busy && !v.starting && v.state && v.ticket.visible,
+    read(v) {
+      const { prices, buys, pack, free, paid } = v.state;
+      return { prices, bought: buys, pack, gems: scope.user.gem, tickets: free + paid };
+    },
+    async buy(v, price) {
+      if (!await v.perform({type:"purchase", price})) throw Error("购票未确认");
+    }
+  });
+  let investing = false;
+  dock.registerActivity("征服加点", () => investing);
+  const available = (v, b) => v.parent && v.tab === 2 && b?.parent && !v.busy && !v.starting && !investing;
+  function recommend(v) {
+    const b = v.board;
+    if (!available(v,b)) return;
+    const state = v.state, player = scope.user.userId, race = b.race;
+    const plan = planTraits(v.map, race, b.ids(), b.left());
+    if (!plan) return message("没有可加点的节点");
+    const gain = ((plan.score / plan.initial - 1) * 100).toFixed(1);
+    scope.commonConfirm.getInstance().show(
+      "当前种族投入 " + plan.cost + " 点，解锁 " + plan.path.length + " 个节点？\n预计战力 +" + gain +
+      "%，剩余 " + (b.left() - plan.cost) + " 点。\n保留已加点，重置需花钻石。",
+      async () => {
+        if (!available(v,b) || document.hidden || v.state !== state || b.race !== race ||
+            !player || scope.user.userId !== player) return message("状态变化，请重新计算");
+        investing = true;
+        try {
+          const result = await v.perform({type:"invest", tribe:race+1, path:plan.path});
+          if (scope.user.userId !== player) return;
+          if (!result || !plan.path.every(id => v.state.traits[race].includes(id))) return message("加点未完全确认，请查看当前特性");
+          if (b.race === race && b.parent) { b.select(null); b.board.pulse(plan.path); }
+          message("已加点 " + plan.cost + " 点");
+        } finally { investing = false; }
+      });
+  }
+  function mount(v) {
+    if (!v.state || !v.map) return;
+    let ui = controls.get(v);
+    if (!ui) {
+      const buy = new Button("一键买票", 108, 12);
+      buy.position.set(139, v.favButton.y);
+      buy.width = 108; buy.height = 45;
+      buy.onClick = () => tickets.click(v, buy);
+      v.nav.addChild(buy);
+      ui = { buy };
+      controls.set(v, ui);
+    }
+    ui.buy.visible = v.tab === 0 && v.ticket.visible;
+    if (v.tab === 2 && v.board && !ui.add) {
+      const add = new Button("一键加点", 140, 12);
+      add.width = 140; add.height = 60;
+      add.position.set(v.board.reset.x - 146, v.board.reset.y);
+      add.on("pointerdown", e => e.stopPropagation());
+      add.onClick = () => recommend(v);
+      v.board.addChild(add);
+      ui.add = add;
+    }
+  }
+  const render = proto.renderTab;
+  proto.renderTab = function (...args) {
+    const result = render.apply(this,args);
+    try { mount(this); } catch (err) { console.warn("[conquest]",err); }
+    return result;
+  };
+  if (Popup.instance?.state) mount(Popup.instance);
+}
+
+export async function bootConquest(scope,dock) {
+  installSpeed(scope.guildBattle, scope.gameSpeedMode);
+  const { LabyrinthPopup } = await import(new URL("/assets/chunks/LabyrinthPopup.js", window.location.origin).href);
+  installConquest(scope,dock,LabyrinthPopup);
+}
