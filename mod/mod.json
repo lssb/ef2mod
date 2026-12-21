@@ -5,6 +5,7 @@
   "game": "1.19.30",
   "sha": "39c4338a967d",
   "bases": [
+    "https://cdn.jsdelivr.net/gh/lssb/ef2mod@9b9b8bd24c3434bfd60e88ef9e944f9d62e29375/mod/",
     "https://cdn.jsdelivr.net/gh/lssb/ef2mod@v202612211319/mod/"
   ],
   "files": {
