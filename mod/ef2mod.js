@@ -3,25 +3,27 @@
 // install() is called once the game's own module has finished evaluating. Each tool is installed
 // independently: a tool whose symbols went missing in a game update throws here and is skipped,
 // while the others (and the game) keep running.
-import { createDock } from "./ui-shell.js?v=202612222045";
-import { installFeatureGuide } from "./feature-guide.js?v=202612222045";
-import { installStatusPanel } from "./status-panel.js?v=202612222045";
-import { bootRecruit } from "./boot-recruit.js?v=202612222045";
-import { bootShop } from "./boot-shop.js?v=202612222045";
-import { bootRest } from "./rest-panel.js?v=202612222045";
-import { bootHalloween } from "./halloween.js?v=202612222045";
-import { bootSpirit } from "./spirit-batch.js?v=202612222045";
-import { bootLegion } from "./legion-batch.js?v=202612222045";
-import { bootBattleSpeed } from "./battle-speed.js?v=202612222045";
-import { bootLegionRun } from "./legion-run.js?v=202612222045";
-import { bootHonorSummon } from "./honor-summon.js?v=202612222045";
-import { bootConquest } from "./conquest.js?v=202612222045";
+import { createDock } from "./ui-shell.js?v=202612222312";
+import { installFeatureGuide } from "./feature-guide.js?v=202612222312";
+import { installStatusPanel } from "./status-panel.js?v=202612222312";
+import { bootRecruit } from "./boot-recruit.js?v=202612222312";
+import { bootShop } from "./boot-shop.js?v=202612222312";
+import { bootRelicPresets } from "./relic-presets.js?v=202612222312";
+import { bootRest } from "./rest-panel.js?v=202612222312";
+import { bootHalloween } from "./halloween.js?v=202612222312";
+import { bootSpirit } from "./spirit-batch.js?v=202612222312";
+import { bootLegion } from "./legion-batch.js?v=202612222312";
+import { bootBattleSpeed } from "./battle-speed.js?v=202612222312";
+import { bootLegionRun } from "./legion-run.js?v=202612222312";
+import { bootHonorSummon } from "./honor-summon.js?v=202612222312";
+import { bootConquest } from "./conquest.js?v=202612222312";
 
-export const payloadVersion = "202612222045";
+export const payloadVersion = "202612222312";
 
 const TOOLS = [
   ["recruit", bootRecruit],
   ["shop", bootShop],
+  ["relicpresets", bootRelicPresets],
   ["rest", bootRest],
   ["halloween", bootHalloween],
   ["spirit", bootSpirit],
