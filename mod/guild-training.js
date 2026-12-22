@@ -7,12 +7,44 @@ export function installTraining(Popup, {guildBarracks, user, commonConfirm, mine
   const {Button, message} = mineKit();
   let active, running;
   const roster = v => JSON.stringify(v.squads.map(s=>[s.heroKindNum,s.heroTrans,s.barrackKindNum]));
-  function canTrain(pool, kind) {
+  // Compare higher tiers first. At capacity the game can still replace lower tiers.
+  function rank(counts) {
+    return counts.reduce((score,n,i)=>score+Math.floor(Math.max(0,n))*(i+1),0);
+  }
+  function camp(pool, kind) {
     const data = guildBarracks.getInstance(), tribe = Math.ceil(kind/4);
     const state = data.getStateForPool(tribe,pool);
-    if (!state?.unlockedKinds?.includes(kind)) return false;
+    if (!state?.unlockedKinds?.includes(kind)) return;
     const book = data.getBooksByTribe(tribe).find(b=>b.kindNum===kind);
-    return book && data.canBoostBarrack(book,state,data.computeInstructorsForBarrack(book),3600,undefined,pool);
+    if (!book) return;
+    const teachers = data.computeInstructorsForBarrack(book);
+    return {
+      ready: () => data.canBoostBarrack(book,state,teachers,3600,undefined,pool),
+      score: hours => rank(data.computeSoldierProgress(book,state,teachers,hours*3600,undefined,pool)),
+      limit: 5*(book.maxNum || 30)
+    };
+  }
+  function allCamps(pool) {
+    const data = guildBarracks.getInstance(), kinds = new Set();
+    for (let tribe=1; tribe<=4; tribe++) {
+      for (const {kindNum:k} of data.getBooksByTribe(tribe)) {
+        if (Number.isInteger(k) && Math.ceil(k/4)===tribe) kinds.add(k);
+      }
+    }
+    const plan = [];
+    for (const k of kinds) {
+      const b = camp(pool,k);
+      if (!b?.ready()) continue;
+      let score = b.score(0), hours = 0;
+      while (score < b.limit) {
+        const next = b.score(hours+1);
+        if (!(next>score)) break;
+        hours++;
+        score = next;
+      }
+      if (hours) plan.push({k,hours});
+    }
+    return plan;
   }
   function valid(s) {
     const v = s.v;
@@ -20,7 +52,7 @@ export function installTraining(Popup, {guildBarracks, user, commonConfirm, mine
       s.player===user.userId && !document.hidden && !v.barracksMutating;
   }
   function paint(s) {
-    s.team.text = running===s ? "停止 " + s.done + "/" + s.total : "全队各一次";
+    s.team.text = running===s ? "停止 " + s.done + "/" + s.total : "全种族拉满";
     s.multi.text = s.batch ? "单营×10 ✓" : "单营×10";
   }
   function cancel() {
@@ -36,37 +68,48 @@ export function installTraining(Popup, {guildBarracks, user, commonConfirm, mine
     const slot = v.selectedSlot;
     if (single!==undefined && (!single || !v.barrackVOs?.some(b=>b.barrackKindNum===single && b.canBoost))) return message('当前兵营不可加速');
     if (!Number.isSafeInteger(cost) || cost<=0) return message("未识别训练价格");
-    const eligible = k => Number.isInteger(k) && k>0 && canTrain(s.pool,k);
-    const kinds = single ? [single] : [...new Set(v.squads.filter(x=>x.heroKindNum>0).map(x=>x.barrackKindNum))];
-    let plan = kinds.filter(eligible);
-    if (!plan.length) return message("没有可加速的已解锁兵营");
-    if (single) plan = Array(10).fill(single);
     if (!Number.isFinite(user.gem) || user.gem<cost) return message("钻石不足");
-    const title = single ? "所选兵营最多训练 10 次" : "当前编队 " + plan.length + " 个兵营各训练一次";
+    let plan;
+    try {
+      plan = single ? (camp(s.pool,single)?.ready() ? [{k:single,hours:10}] : []) : allCamps(s.pool);
+    } catch { return message("无法读取兵营训练进度"); }
+    if (!plan.length) return message("没有可加速的已解锁兵营");
+    const estimate = plan.reduce((sum,b)=>sum+b.hours,0);
+    const budget = Math.min(estimate,Math.floor(user.gem/cost));
+    const guild = guildBarracks.getInstance().statesGuildId;
+    const title = single ? "所选兵营最多训练 10 次" : "全种族拉满 " + plan.length + " 个兵营（含未上阵）";
     let confirmed = false;
     commonConfirm.getInstance().show(title + "？\n每次加速 1 小时，消耗 " + cost +
-      " 钻。\n最多 " + plan.length*cost + " 钻，满员跳过，钻石不足即停。", async () => {
+      " 钻。\n最多 " + budget*cost + " 钻" + (budget<estimate ? "，余额不足以完成全部训练。" : "，不可加速即跳过。"), async () => {
       if (confirmed || running || !valid(s)) return;
       confirmed = true;
       running = s;
       s.stop = s.batch = false;
       s.done = 0;
-      s.total = plan.length;
+      s.total = budget;
       paint(s);
       let reason = "";
       try {
-        for (const k of plan) {
-          if (s.stop || !valid(s) || roster(v)!==key || Popup.BOOST_GEM_COST!==cost ||
-              (single && (slot!==v.selectedSlot || v.mode!==1))) { reason="已停止"; break; }
-          if (!eligible(k)) { if (single) break; continue; }
-          const before = user.gem;
-          if (!Number.isFinite(before) || before<cost) { reason="钻石不足"; break; }
-          await onBarrackBoost.call(v,k);
-          if (user.userId!==s.player || user.gem!==before-cost) { reason="扣款未确认，已停止"; break; }
-          s.done++;
-          if (active!==s) break;
-          paint(s);
-          if (s.done<plan.length) await new Promise(resolve=>setTimeout(resolve,200));
+        training: for (const {k} of plan) {
+          while (true) {
+            if (s.stop || !valid(s) || roster(v)!==key || Popup.BOOST_GEM_COST!==cost ||
+                guildBarracks.getInstance().statesGuildId!==guild ||
+                (single && (slot!==v.selectedSlot || v.mode!==1))) { reason="已停止"; break training; }
+            const b = camp(s.pool,k);
+            if (!b?.ready()) break;
+            if (s.done>=budget) { reason="已达确认上限"; break training; }
+            const before = user.gem, score = single ? 0 : b.score(0);
+            if (!Number.isFinite(before) || before<cost) { reason="钻石不足"; break training; }
+            await onBarrackBoost.call(v,k);
+            if (user.userId!==s.player || user.gem!==before-cost) { reason="扣款未确认，已停止"; break training; }
+            s.done++;
+            if (active!==s) break training;
+            paint(s);
+            if (!single && !(camp(s.pool,k)?.score(0)>score)) {
+              reason="进度未更新，已停止"; break training;
+            }
+            if (s.done<budget) await new Promise(resolve=>setTimeout(resolve,120));
+          }
         }
       } catch { reason="训练异常，已停止"; }
       finally {
@@ -84,7 +127,7 @@ export function installTraining(Popup, {guildBarracks, user, commonConfirm, mine
     if (!this.parent || !this.boostEnabled || !["raid","war"].includes(this.pool)) return result;
     const anchor = this.btnClearAll;
     if (!this.ef2Training) {
-      const team = new Button("全队各一次",126,12), multi = new Button("单营×10",112,12);
+      const team = new Button("全种族拉满",126,12), multi = new Button("单营×10",112,12);
       this.addChild(team,multi);
       this.ef2Training = {team,multi};
     }
