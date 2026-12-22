@@ -1,4 +1,4 @@
-import { createTicketAction } from "./ticket-batch.js?v=202612222312";
+import { createTicketAction } from "./ticket-batch.js?v=202612222345";
 
 const speeds = [1, 2, 4, 8];
 const key = "ef2.labyrinth.battleSpeed";

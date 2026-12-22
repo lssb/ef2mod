@@ -1,4 +1,4 @@
-import { installRestUI, pickUser, toState } from "./rest-ui.js?v=202612222312";
+import { installRestUI, pickUser, toState } from "./rest-ui.js?v=202612222345";
 
 const HOUR = 3600000;
 const PRICE_STEP = 200;
