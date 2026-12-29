@@ -1,6 +1,4 @@
-import { runBatch, spiritStages, spiritSweepPlan } from "./batch-operations.js?v=202612230027";
-
-import { createTicketAction } from "./ticket-batch.js?v=202612230027";
+import { runBatch, spiritStages, spiritSweepPlan } from "./batch-operations.js?v=202612291040";
 
 const SHOW_ALL_KEY = "ef2spirit.showAllPets";
 
@@ -18,29 +16,6 @@ export function bootSpirit(scope, dock) {
 
   const manager = () => spiritData.getInstance();
   const service = () => scope.services.getInstance().spirit;
-  const purchase = createTicketAction(scope, dock, "精灵高原", {
-    ready: view => view.parent && rootOf(view) === purchaseRoot && view.visible !== false &&
-      !busy && !Cell.isPrompting && !manager().isStale(),
-    read() {
-      const data = manager();
-      const prices = Array.from({length:data.getPurchaseCountMax()}, (_,purchaseCount) =>
-        data.getNextPurchaseCost.call({purchaseCount}));
-      return { prices, bought:data.purchaseCount, pack:3, gems:scope.user.gem, tickets:data.ticket };
-    },
-    finish(view) {
-      if (view.parent && rootOf(view) === purchaseRoot) view.setData();
-    },
-    async buy(view, price, player) {
-      if (manager().getNextPurchaseCost() !== price || !manager().canPurchase()) throw Error("票价变化");
-      const reply = await service().buyTicket();
-      if (scope.user.userId !== player || !reply?.success || !reply.body?.spirit) throw Error("门票未确认");
-      scope.user.setUserInfo(reply.body);
-      manager().setData(reply.body.spirit);
-      scope.hud.getInstance().updateAll();
-      if (view.parent && rootOf(view) === purchaseRoot) view.setData();
-    }
-  });
-  let purchaseRoot;
   const petOrder = data => {
     const pets = petData.getInstance();
     const rank = id => {
@@ -62,19 +37,6 @@ export function bootSpirit(scope, dock) {
       const all = view.makePromptButton("全宠物", 120, 48);
       const sweep = new Button("全部扫荡", 120, 12);
       const y = view.btn1.y;
-      const buy = new Button("一键买票", 120, 12);
-      buy.onClick = () => {
-        if (!purchase.running && manager().isStale()) return message("请重新进入高原刷新票价");
-        if (!purchase.running) purchaseRoot = rootOf(view);
-        purchase.click(view, buy);
-      };
-      const menu = scope.spiritMenu?.getInstance();
-      if (menu?.btnSetting) {
-        buy.position.set(menu.btnSetting.x - 126, menu.btnSetting.y);
-        buy.width = 120;
-        buy.height = 45;
-        menu.addChild(buy);
-      }
       for (const [index, button] of [all, view.btn1, view.btn3, view.btnMax, sweep].entries()) {
         button.position.set(7 + index * 126, y);
         button.width = 120;
@@ -89,7 +51,7 @@ export function bootSpirit(scope, dock) {
       };
       sweep.onClick = () => confirmSweep(view);
       view.addChild(all, sweep);
-      buttons = { all, sweep, buy };
+      buttons = { all, sweep };
       controls.set(view, buttons);
     }
     const data = manager();
@@ -99,8 +61,7 @@ export function bootSpirit(scope, dock) {
     buttons.all.activated = !busy;
     buttons.sweep.text = busy ? "扫荡中" : "全部扫荡";
     buttons.sweep.width = 120;
-    buttons.buy.activated = !busy;
-    buttons.sweep.activated = !purchase.running && !busy && data.ticket > 0 && spiritSweepPlan(data, scope.user.maxWave, []).length > 0;
+    buttons.sweep.activated = !busy && data.ticket > 0 && spiritSweepPlan(data, scope.user.maxWave, []).length > 0;
     if (showAll) {
       const rows = [];
       for (let i = 0; i < ids.length; i += 2) rows.push(ids.slice(i, i + 2));
@@ -108,7 +69,7 @@ export function bootSpirit(scope, dock) {
     }
   };
   function confirmSweep(view) {
-    if (purchase.running || busy || Cell.isPrompting) return;
+    if (busy || Cell.isPrompting) return;
     const data = manager();
     const plan = spiritSweepPlan(data, scope.user.maxWave, []);
     const tickets = Math.min(data.ticket, plan.reduce((total, stage) => total + stage.remaining, 0));

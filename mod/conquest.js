@@ -1,5 +1,3 @@
-import { createTicketAction } from "./ticket-batch.js?v=202612230027";
-
 const speeds = [1, 2, 4, 8];
 const key = "ef2.labyrinth.battleSpeed";
 export function installSpeed(Base, mode) {
@@ -84,16 +82,6 @@ export function installConquest(scope, dock, Popup) {
   const proto = Popup?.prototype;
   if (!proto?.renderTab || !proto.perform || !proto.updateControls) throw Error("征服界面不匹配");
   const controls = new WeakMap();
-  const tickets = createTicketAction(scope, dock, "征服", {
-    ready: v => v.parent && v.tab === 0 && !v.busy && !v.starting && v.state && v.ticket.visible,
-    read(v) {
-      const { prices, buys, pack, free, paid } = v.state;
-      return { prices, bought: buys, pack, gems: scope.user.gem, tickets: free + paid };
-    },
-    async buy(v, price) {
-      if (!await v.perform({type:"purchase", price})) throw Error("购票未确认");
-    }
-  });
   let investing = false;
   dock.registerActivity("征服加点", () => investing);
   const available = (v, b) => v.parent && v.tab === 2 && b?.parent && !v.busy && !v.starting && !investing;
@@ -132,7 +120,7 @@ export function installConquest(scope, dock, Popup) {
       max.width = 156;
       max.position.set(single.x + width - 156, single.y);
       max.onClick = async () => {
-        if (sweeping || tickets.running || v.busy || v.starting || !v.parent || document.hidden) return;
+        if (sweeping || v.busy || v.starting || !v.parent || document.hidden) return;
         const count = maxSweeps(v);
         if (!count) return;
         sweeping = true;
@@ -160,16 +148,10 @@ export function installConquest(scope, dock, Popup) {
     if (!v.state || !v.map) return;
     let ui = controls.get(v);
     if (!ui) {
-      const buy = new Button("一键买票", 108, 12);
-      buy.position.set(139, v.favButton.y);
-      buy.width = 108; buy.height = 45;
-      buy.onClick = () => tickets.click(v, buy);
-      v.nav.addChild(buy);
-      ui = { buy };
+      ui = {};
       controls.set(v, ui);
     }
     layoutSweep(v, ui);
-    ui.buy.visible = v.tab === 0 && v.ticket.visible;
     if (v.tab === 2 && v.board && !ui.add) {
       const add = new Button("一键加点", 140, 12);
       add.width = 140; add.height = 60;
