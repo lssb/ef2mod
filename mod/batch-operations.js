@@ -31,13 +31,14 @@ export function spiritStages(data, maxWave, minimumStars) {
 export function spiritSweepPlan(data, maxWave, petOrder) {
   const order = new Map(petOrder.map((id, index) => [id, index]));
   return spiritStages(data, maxWave, 3)
+    .filter(stage => order.has(stage.petKindNum))
     .map(stage => ({
       kindNum: stage.kindNum,
       petKindNum: stage.petKindNum,
       remaining: Math.max(0, stage.numTry - data.getStageVO(stage.kindNum).dailyCount),
     }))
     .filter(stage => stage.remaining > 0)
-    .sort((a, b) => (order.get(a.petKindNum) ?? order.size) - (order.get(b.petKindNum) ?? order.size) ||
+    .sort((a, b) => order.get(a.petKindNum) - order.get(b.petKindNum) ||
       a.kindNum - b.kindNum);
 }
 

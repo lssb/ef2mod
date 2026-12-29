@@ -1,6 +1,4 @@
-import { runBatch, spiritStages, spiritSweepPlan } from "./batch-operations.js?v=202612291337";
-
-const SHOW_ALL_KEY = "ef2spirit.showAllPets";
+import { runBatch, spiritStages, spiritSweepPlan } from "./batch-operations.js?v=202612291506";
 
 export function bootSpirit(scope, dock) {
   const { spiritFavorites: View, spiritFavoriteCell: Cell, spiritData, petData, commonConfirm: Confirm } = scope;
@@ -10,8 +8,6 @@ export function bootSpirit(scope, dock) {
   const { Button, message } = scope.mineKit();
   const controls = new WeakMap();
   let busy = false;
-  let showAll = false;
-  try { showAll = window.localStorage.getItem(SHOW_ALL_KEY) === "1"; } catch (_) {}
   dock.registerActivity("精灵高原", () => busy);
 
   const manager = () => spiritData.getInstance();
@@ -25,7 +21,11 @@ export function bootSpirit(scope, dock) {
     return [...new Set(spiritStages(data, scope.user.maxWave, 1).map(stage => stage.petKindNum))]
       .sort((a, b) => rank(b) - rank(a) || b - a);
   };
-  const preferredOrder = data => [...new Set([...data.favoritePets, ...petOrder(data)])];
+  const sweepPlan = (data, all) => {
+    const favorites = [...(data.favoritePets ?? [])];
+    const order = all ? [...new Set([...favorites, ...petOrder(data)])] : favorites;
+    return spiritSweepPlan(data, scope.user.maxWave, order);
+  };
   const rootOf = view => {
     while (view.parent) view = view.parent;
     return view;
@@ -35,7 +35,7 @@ export function bootSpirit(scope, dock) {
     let buttons = controls.get(view);
     if (!buttons) {
       const all = view.makePromptButton("全宠物", 120, 48);
-      const sweep = new Button("全部扫荡", 120, 12);
+      const sweep = new Button("收藏扫荡", 120, 12);
       const y = view.btn1.y;
       for (const [index, button] of [all, view.btn1, view.btn3, view.btnMax, sweep].entries()) {
         button.position.set(7 + index * 126, y);
@@ -44,24 +44,24 @@ export function bootSpirit(scope, dock) {
       }
       all.onClick = () => {
         if (busy || Cell.isPrompting) return;
-        showAll = !showAll;
-        try { window.localStorage.setItem(SHOW_ALL_KEY, showAll ? "1" : "0"); } catch (_) {}
+        buttons.showAll = !buttons.showAll;
         view.setData();
         view.list.showTopItem();
       };
       sweep.onClick = () => confirmSweep(view);
       view.addChild(all, sweep);
-      buttons = { all, sweep };
+      buttons = { all, sweep, showAll:false };
       controls.set(view, buttons);
     }
     const data = manager();
+    const { showAll } = buttons;
     const ids = showAll ? petOrder(data) : [];
     buttons.all.text = showAll ? `全宠物 ${ids.length}` : "全宠物";
     buttons.all.selected = showAll;
     buttons.all.activated = !busy;
-    buttons.sweep.text = busy ? "扫荡中" : "全部扫荡";
+    buttons.sweep.text = busy ? "扫荡中" : showAll ? "全部扫荡" : "收藏扫荡";
     buttons.sweep.width = 120;
-    buttons.sweep.activated = !busy && data.ticket > 0 && spiritSweepPlan(data, scope.user.maxWave, []).length > 0;
+    buttons.sweep.activated = !busy && data.ticket > 0 && sweepPlan(data, showAll).length > 0;
     if (showAll) {
       const rows = [];
       for (let i = 0; i < ids.length; i += 2) rows.push(ids.slice(i, i + 2));
@@ -71,17 +71,19 @@ export function bootSpirit(scope, dock) {
   function confirmSweep(view) {
     if (busy || Cell.isPrompting) return;
     const data = manager();
-    const plan = spiritSweepPlan(data, scope.user.maxWave, []);
+    const all = controls.get(view).showAll;
+    const plan = sweepPlan(data, all);
     const tickets = Math.min(data.ticket, plan.reduce((total, stage) => total + stage.remaining, 0));
     if (!Number.isSafeInteger(tickets) || tickets <= 0) return;
     const root = rootOf(view);
     const player = scope.user.userId;
     Confirm.getInstance().show(
-      `扫荡所有可扫荡的宠物碎片关卡？\n每个关卡一次使用其剩余次数，优先扫荡已收藏的宠物。\n本轮最多使用 ${tickets} 张现有门票。`,
-      () => { void sweepAll(view, root, player, tickets); },
+      (all ? "扫荡全宠物的三星碎片关卡？优先扫荡收藏。" : "只扫荡收藏宠物的三星碎片关卡？") +
+      `\n本轮最多使用 ${tickets} 张现有门票。`,
+      () => sweepAll(view, root, player, tickets, all, new Set(plan.map(s => s.kindNum))),
     );
   }
-  async function sweepAll(view, root, player, ticketLimit) {
+  async function sweepAll(view, root, player, ticketLimit, all, approved) {
     if (busy || Cell.isPrompting) return;
     const data = manager();
     const processed = new Set();
@@ -90,6 +92,7 @@ export function bootSpirit(scope, dock) {
     let pieces = 0;
     const check = () => {
       if (document.hidden || rootOf(view) !== root || scope.user.userId !== player) throw new Error("已离开精灵高原收藏页");
+      if (controls.get(view).showAll !== all) throw new Error("扫荡范围已切换，请重新确认");
     };
     busy = Cell.isPrompting = true;
     view.interactiveChildren = false;
@@ -100,14 +103,13 @@ export function bootSpirit(scope, dock) {
       if (!fresh?.success || !fresh.body?.spirit) throw new Error("未能刷新关卡和门票状态");
       check();
       data.setData(fresh.body.spirit);
-      const order = preferredOrder(data);
       await runBatch({
         check,
         next: () => {
           if (!Number.isSafeInteger(data.ticket) || data.ticket < 0) throw new Error("精灵高原门票状态异常");
           const tickets = Math.min(data.ticket, ticketLimit - sweeps);
           if (tickets <= 0) return null;
-          const stage = spiritSweepPlan(data, scope.user.maxWave, order).find(item => !processed.has(item.kindNum));
+          const stage = sweepPlan(data, all).find(item => approved.has(item.kindNum) && !processed.has(item.kindNum));
           return stage && { kindNum: stage.kindNum, count: Math.min(stage.remaining, tickets) };
         },
         perform: async ({ kindNum, count }) => {
