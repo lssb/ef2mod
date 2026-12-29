@@ -30,7 +30,40 @@ export function power({ units, bonus }) {
     * (1 + bonus.reduce((sum, b, i) => sum + b * weights[i], 0) / 100);
 }
 
-export function planTraits(map, tribe, owned, budget) {
+// Count deployed hero types, including evolved forms. Extra copies are not new skills.
+export function heroCount(army) {
+  return army.units.filter(u => u.count > 0 && u.grade >= 5).length;
+}
+
+// Replay the game's join/evolution route against the player's actual board.
+// Keep the full budget for planning even when only a prefix can be submitted.
+export function heroRoute(map, tribe, owned, budget, target) {
+  if (!target || !map.plan || !Number.isSafeInteger(budget) || budget < 1) return null;
+  const initial = map.army(owned, tribe);
+  const before = heroCount(initial);
+  if (before >= target) return null;
+  const cells = map.board(tribe), spent = map.cost(owned);
+  const route = map.plan(tribe, spent + budget);
+  if (!Array.isArray(route)) return null;
+  const have = new Set([0,...owned]), ids = owned.slice(), path = [];
+  let cost = 0, heroes = before;
+  for (const id of route) {
+    if (have.has(id)) continue;
+    const price = cells[id]?.price;
+    if (!Number.isSafeInteger(price) || price < 1 || cost + price > budget ||
+        map.state(ids,tribe,id,have,spent+cost) !== "open") break;
+    have.add(id);
+    ids.push(id);
+    path.push(id);
+    cost += price;
+    heroes = heroCount(map.army(ids,tribe));
+    if (heroes >= target) break;
+  }
+  if (heroes <= before) return null;
+  return {path, cost, heroes, before, initial:power(initial), score:power(map.army(ids,tribe))};
+}
+
+export function planTraits(map, tribe, owned, budget, target = 0) {
   if (!Number.isSafeInteger(budget) || budget < 1) return null;
   const cells = map.board(tribe);
   const initial = power(map.army(owned, tribe));
@@ -58,6 +91,22 @@ export function planTraits(map, tribe, owned, budget) {
         buckets[cost].set(signature, next);
         if (next.score > best.score || (next.score === best.score && cost < best.cost)) best = next;
       }
+    }
+  }
+  const route = heroRoute(map,tribe,owned,budget,target);
+  if (route && route.heroes > heroCount(map.army(best.ids,tribe))) {
+    const path = [];
+    let cost = 0;
+    for (const id of route.path) {
+      if (cost + cells[id].price > limit) break;
+      path.push(id);
+      cost += cells[id].price;
+    }
+    if (path.length) {
+      const extra = planTraits(map,tribe,owned.concat(path),limit-cost);
+      const ids = owned.concat(path,extra?.path || []);
+      return { ids, path:path.concat(extra?.path || []), cost:cost+(extra?.cost || 0),
+        initial, score:power(map.army(ids,tribe)), route };
     }
   }
   return best.path.length ? { ...best, initial } : null;
@@ -89,15 +138,30 @@ export function installConquest(scope, dock, Popup) {
     const b = v.board;
     if (!available(v,b)) return;
     const state = v.state, player = scope.user.userId, race = b.race;
-    const plan = planTraits(v.map, race, b.ids(), b.left());
+    const owned = b.ids().slice(), left = b.left(), tier = v.tier || 0;
+    const stage = (tier ? state.hard : state.cleared) + 1;
+    let target = 0;
+    if (Number.isSafeInteger(stage) && v.map.enemy && v.map.stage?.(stage,tier))
+      target = heroCount(v.map.enemy(stage,tier));
+    const label = (tier ? "高级 " : "") + Math.ceil(stage/20) + "-" + ((stage-1)%20+1);
+    if (left === 0 && target && heroCount(v.map.army(owned,race)) < target) {
+      const preview = heroRoute(v.map,race,[],v.map.cost(owned),target);
+      const count = heroCount(v.map.army(owned,race));
+      if (preview && preview.heroes > count)
+        return message(label + " 敌方五星及以上 " + target + " 种，我方 " + count +
+          " 种。\n重排预览可达 " + preview.heroes + " 种，未重置、未扣钻。");
+    }
+    const plan = planTraits(v.map, race, owned, left, target);
     if (!plan) return message("没有可加点的节点");
     const gain = ((plan.score / plan.initial - 1) * 100).toFixed(1);
     scope.commonConfirm.getInstance().show(
+      (plan.route ? label + " 补英雄路线，完整路线可达 " + plan.route.heroes + " 种五星及以上。\n" : "") +
       "当前种族投入 " + plan.cost + " 点，解锁 " + plan.path.length + " 个节点？\n预计战力 +" + gain +
       "%，剩余 " + (b.left() - plan.cost) + " 点。\n保留已加点，重置需花钻石。",
       async () => {
         if (!available(v,b) || document.hidden || v.state !== state || b.race !== race ||
-            !player || scope.user.userId !== player) return message("状态变化，请重新计算");
+            !player || scope.user.userId !== player || b.left()!==left ||
+            b.ids().join(",")!==owned.join(",")) return message("状态变化，请重新计算");
         investing = true;
         try {
           const result = await v.perform({type:"invest", tribe:race+1, path:plan.path});
