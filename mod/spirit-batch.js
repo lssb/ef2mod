@@ -1,4 +1,4 @@
-import { runBatch, spiritStages, spiritSweepPlan } from "./batch-operations.js?v=202612291506";
+import { runBatch, spiritStages, spiritSweepPlan } from "./batch-operations.js?v=202612301811";
 
 export function bootSpirit(scope, dock) {
   const { spiritFavorites: View, spiritFavoriteCell: Cell, spiritData, petData, commonConfirm: Confirm } = scope;

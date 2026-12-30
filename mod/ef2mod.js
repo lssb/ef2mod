@@ -3,24 +3,24 @@
 // install() is called once the game's own module has finished evaluating. Each tool is installed
 // independently: a tool whose symbols went missing in a game update throws here and is skipped,
 // while the others (and the game) keep running.
-import { createDock } from "./ui-shell.js?v=202612291506";
-import { installFeatureGuide } from "./feature-guide.js?v=202612291506";
-import { installStatusPanel } from "./status-panel.js?v=202612291506";
-import { bootRecruit } from "./boot-recruit.js?v=202612291506";
-import { bootShop } from "./boot-shop.js?v=202612291506";
-import { bootTraining } from "./guild-training.js?v=202612291506";
-import { bootBoss } from "./boss-auto.js?v=202612291506";
-import { bootRelicPresets } from "./relic-presets.js?v=202612291506";
-import { bootRest } from "./rest-panel.js?v=202612291506";
-import { bootHalloween } from "./halloween.js?v=202612291506";
-import { bootSpirit } from "./spirit-batch.js?v=202612291506";
-import { bootLegion } from "./legion-batch.js?v=202612291506";
-import { bootBattleSpeed } from "./battle-speed.js?v=202612291506";
-import { bootLegionRun } from "./legion-run.js?v=202612291506";
-import { bootHonorSummon } from "./honor-summon.js?v=202612291506";
-import { bootConquest } from "./conquest.js?v=202612291506";
+import { createDock } from "./ui-shell.js?v=202612301811";
+import { installFeatureGuide } from "./feature-guide.js?v=202612301811";
+import { installStatusPanel } from "./status-panel.js?v=202612301811";
+import { bootRecruit } from "./boot-recruit.js?v=202612301811";
+import { bootShop } from "./boot-shop.js?v=202612301811";
+import { bootTraining } from "./guild-training.js?v=202612301811";
+import { bootBoss } from "./boss-auto.js?v=202612301811";
+import { bootRelicPresets } from "./relic-presets.js?v=202612301811";
+import { bootRest } from "./rest-panel.js?v=202612301811";
+import { bootHalloween } from "./halloween.js?v=202612301811";
+import { bootSpirit } from "./spirit-batch.js?v=202612301811";
+import { bootLegion } from "./legion-batch.js?v=202612301811";
+import { bootBattleSpeed } from "./battle-speed.js?v=202612301811";
+import { bootLegionRun } from "./legion-run.js?v=202612301811";
+import { bootHonorSummon } from "./honor-summon.js?v=202612301811";
+import { bootConquest } from "./conquest.js?v=202612301811";
 
-export const payloadVersion = "202612291506";
+export const payloadVersion = "202612301811";
 
 const TOOLS = [
   ["recruit", bootRecruit],

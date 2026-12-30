@@ -17,7 +17,8 @@ export function toMs(value) {
  *   bestMedalPerMin / gem
  */
 export function toState(user) {
-  const u = user && typeof user === "object" ? user : {};
+  // The live client stores fields on the UserInfoManager class; API replies are objects.
+  const u = user ?? {};
   const startAt = toMs(u.soulRestStartAt);
   const nextStartAt = toMs(u.soulRestNextStartAt);
   const skipCount = Math.max(0, Number(u.soulRestSkipCount) || 0);

@@ -1,4 +1,4 @@
-import { runBatch } from "./batch-operations.js?v=202612291506";
+import { runBatch } from "./batch-operations.js?v=202612301811";
 
 const LIMIT = 50;
 const TITLE = "批量召唤×50";
