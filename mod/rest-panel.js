@@ -1,4 +1,4 @@
-import { installRestUI, pickUser, toState } from "./rest-ui.js?v=202612301811";
+import { installRestUI, pickUser, toState } from "./rest-ui.js?v=202612301841";
 
 const HOUR = 3600000;
 const PRICE_STEP = 200;
@@ -14,33 +14,32 @@ export function quoteRestStart(state, now) {
   return { count, total };
 }
 
-export async function shortenAndStart({ read, skip, start, now, check, progress }, accepted) {
-  let state = await read();
+export async function shortenAndStart({ read, skipAll, start, now, check, progress }, accepted) {
+  const state = await read();
+  check();
+  if (state.resting) throw new Error("已经在休息");
+  if (!(state.record > 0)) throw new Error("暂无每分钟勋章记录，无法开始休息");
+  const quote = quoteRestStart(state, now());
   let spent = 0;
-  let count = 0;
-  for (;;) {
-    check();
-    if (state.resting) throw new Error("已经在休息");
-    if (!(state.record > 0)) throw new Error("暂无每分钟勋章记录，无法开始休息");
-    const quote = quoteRestStart(state, now());
-    if (!quote.count) {
-      const started = await start();
-      if (!started.resting) throw new Error("未确认休息已开始");
-      return spent;
-    }
-    if (count + quote.count > accepted.count || spent + quote.total > accepted.total) {
+  if (quote.count) {
+    if (quote.count > accepted.count || quote.total > accepted.total) {
       throw new Error("冷却或费用已变化，请重新确认");
     }
     if (quote.total > state.gems) throw new Error("钻石不足");
-    const updated = await skip();
-    if (updated.resting || updated.nextStartAt >= state.nextStartAt) {
-      throw new Error("未确认冷却已缩短");
+    const updated = await skipAll();
+    check();
+    spent = state.gems - updated.gems;
+    if (!Number.isSafeInteger(spent) || spent <= 0 || spent > quote.total) {
+      throw new Error("未确认全部缩短的扣款，请核对钻石和冷却");
     }
-    spent += state.skipCost;
-    count++;
-    progress(spent, count);
-    state = updated;
+    progress(spent);
+    if (updated.resting || !Number.isFinite(updated.nextStartAt) || remaining(updated, now()) > 0) {
+      throw new Error("未确认冷却已清零，请查看休息状态");
+    }
   }
+  const started = await start();
+  if (!started.resting) throw new Error("未确认休息已开始");
+  return spent;
 }
 
 export function bootRest(scope, dock) {
@@ -88,7 +87,7 @@ export function bootRest(scope, dock) {
     if (!(now() > 0)) throw new Error("未同步服务器时间");
   }
 
-  async function sync(player, action, mutate = false) {
+  async function sync(player, action, operation = "read") {
     checkPlayer(player);
     const before = restUI.snapshot();
     const reply = await action();
@@ -96,8 +95,12 @@ export function bootRest(scope, dock) {
     if (!data) throw new Error(reply?.error?.message || reply?.message || (typeof reply?.error === "string" ? reply.error : "服务器未返回休息状态"));
     const state = toState(data);
     checkPlayer(player);
+    if (operation === "skipAll" && (data.gem == null || !Number.isSafeInteger(Number(data.gem)) ||
+        (data.soulRestNextStartAt && !state.nextStartAt))) {
+      throw new Error("全部缩短结果不完整，请核对钻石和冷却");
+    }
     if (!Object.hasOwn(data, "soulRestStartAt") || !Object.hasOwn(data, "soulRestNextStartAt") ||
-        !restUI.apply(data, state, { before, action: mutate })) {
+        !restUI.apply(data, state, { before, action: operation !== "read" })) {
       throw new Error("未确认最新休息状态");
     }
     return state;
@@ -132,10 +135,14 @@ export function bootRest(scope, dock) {
       let spent = 0;
       try {
         await shortenAndStart({
-          read, now, check: () => checkPlayer(player),
-          skip: () => sync(player, () => service().skipCooldown(), true),
-          start: () => sync(player, () => service().start(), true),
-          progress: amount => { spent = amount; status.textContent = `已花 ${amount} 钻石，正在处理冷却`; },
+          read: quote.count ? read : () => state, now, check: () => checkPlayer(player),
+          skipAll: () => sync(player, () => {
+            const api = service();
+            if (typeof api.skipCooldownAll !== "function") throw new Error("请先更新游戏以使用全部缩短");
+            return api.skipCooldownAll();
+          }, "skipAll"),
+          start: () => sync(player, () => service().start(), "start"),
+          progress: amount => { spent = amount; status.textContent = `已花 ${amount} 钻石，正在核对休息状态`; },
         }, quote);
       } catch (error) {
         throw new Error(spent ? `已确认花费 ${spent} 钻石。 ${error.message}` : error.message);
@@ -145,10 +152,18 @@ export function bootRest(scope, dock) {
     };
     if (!quote.count) return run();
     dock.close();
+    let resolved = false;
     commonConfirm.getInstance().show(
-      `最多缩短冷却 ${quote.count} 次，共花 ${quote.total} 钻石。冷却结束后立即开始灵魂休息？`,
-      () => { void perform(run, true); },
-      () => dock.focus("rest"),
+      `一次缩短全部冷却，最多花费 ${quote.total} 钻石。确认后立即开始灵魂休息？`,
+      () => {
+        if (resolved) return;
+        resolved = true;
+        return perform(run, true);
+      },
+      () => {
+        resolved = true;
+        dock.focus("rest");
+      },
     );
   });
 
